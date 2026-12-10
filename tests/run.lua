@@ -1,0 +1,578 @@
+-- Tests for the mod, outside the game: lua5.1 tests/run.lua (from the mod root).
+-- Stubs only the game pieces the mod touches.
+package.path = "scripts/?.lua;" .. package.path
+
+local failures, count = 0, 0
+local function test(name, fn)
+    count = count + 1
+    local ok, err = pcall(fn)
+    if not ok then
+        failures = failures + 1
+        print("FAIL " .. name .. ": " .. tostring(err))
+    end
+end
+local function eq(actual, expected, what)
+    if actual ~= expected then
+        error((what or "value") .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual), 2)
+    end
+end
+local function ok(cond, what)
+    if not cond then error(what or "assertion failed", 2) end
+end
+
+-- A seeded generator, so a failure names a reproducible seed.
+local function lcg(seed)
+    local s = seed % 2147483647
+    if s <= 0 then s = s + 2147483646 end
+    return function()
+        s = (s * 16807) % 2147483647
+        return (s - 1) / 2147483646
+    end
+end
+
+local SQ = math.sqrt(0.5)
+local function dist(p, q) return math.sqrt((p.x - q.x) ^ 2 + (p.z - q.z) ^ 2) end
+local EPS = 1e-6
+
+-------------------------------------------------------------------------------
+-- Feature 1: Charlie waits for the wake-up
+
+local Hold = require("safertouchstones/hold")
+
+local function player()
+    local now, tasks = 0, {}
+    local inst = { listeners = {}, components = {} }
+    function inst:ListenForEvent(ev, fn) self.listeners[ev] = self.listeners[ev] or {}; table.insert(self.listeners[ev], fn) end
+    function inst:RemoveEventCallback(ev, fn)
+        for i, f in ipairs(self.listeners[ev] or {}) do if f == fn then table.remove(self.listeners[ev], i) return end end
+    end
+    function inst:PushEvent(ev, data)
+        local copy = {}
+        for i, f in ipairs(self.listeners[ev] or {}) do copy[i] = f end
+        for _, f in ipairs(copy) do f(self, data) end
+    end
+    function inst:DoTaskInTime(t, fn)
+        local task = { at = now + t, fn = fn }
+        function task:Cancel() self.cancelled = true end
+        table.insert(tasks, task)
+        return task
+    end
+    function inst.advance(dt)
+        local target = now + dt
+        while true do
+            local next_task
+            for _, t in ipairs(tasks) do
+                if not t.cancelled and not t.done and t.at <= target and (next_task == nil or t.at < next_task.at) then next_task = t end
+            end
+            if next_task == nil then break end
+            now = next_task.at
+            next_task.done = true
+            next_task.fn(inst)
+        end
+        now = target
+    end
+    -- The grue as in components/grue.lua: running only with no immunity.
+    local grue = { immunity = {}, starts = 0 }
+    function grue:AddImmunity(src) self.immunity[src] = true; self.running = false end
+    function grue:RemoveImmunity(src)
+        if self.immunity[src] then
+            self.immunity[src] = nil
+            if next(self.immunity) == nil then self.running = true; self.starts = self.starts + 1 end
+        end
+    end
+    inst.components.grue = grue
+    return inst
+end
+
+-- The vanilla revive: the stone pushes usedtouchstone, then the player enters
+-- "wakeup", whose onenter turns invincibility off (grue "invincible" source).
+local function revive(inst)
+    inst.components.grue.immunity.invincible = true
+    inst:PushEvent("usedtouchstone")
+    inst:PushEvent("newstate", { statename = "wakeup" })
+    inst.components.grue:RemoveImmunity("invincible")
+end
+
+test("hold: no Charlie during the wake-up, released 0.2 s after it ends", function()
+    local p = player()
+    Hold.Start(p, 0.2) -- what modmain does on usedtouchstone
+    p.components.grue.immunity.invincible = true
+    p:PushEvent("newstate", { statename = "wakeup" })
+    p.components.grue:RemoveImmunity("invincible")
+    ok(not p.components.grue.running, "grue started during the wake-up")
+    p.advance(2.5)
+    ok(not p.components.grue.running, "grue started before the wake-up ended")
+    p:PushEvent("newstate", { statename = "idle" })
+    p.advance(0.19)
+    ok(not p.components.grue.running, "grue started inside the leeway")
+    p.advance(0.02)
+    ok(p.components.grue.running, "grue not started after the leeway")
+    eq(p.components.grue.starts, 1, "grue starts")
+end)
+
+test("hold: an early exit from the wake-up (a hit) ends it after the leeway", function()
+    local p = player()
+    Hold.Start(p, 0.2)
+    p:PushEvent("newstate", { statename = "wakeup" })
+    p.advance(0.5)
+    p:PushEvent("newstate", { statename = "hit" })
+    p:PushEvent("newstate", { statename = "idle" }) -- later states don't extend it
+    p.advance(0.21)
+    ok(p.components.grue.running, "grue not started 0.2 s after the hit")
+end)
+
+test("hold: leeway 0 releases on the state change", function()
+    local p = player()
+    Hold.Start(p, 0)
+    p:PushEvent("newstate", { statename = "wakeup" })
+    p:PushEvent("newstate", { statename = "idle" })
+    ok(p.components.grue.running, "grue not started")
+end)
+
+test("hold: never lasts past the cap", function()
+    local p = player()
+    Hold.Start(p, 0.2)
+    p:PushEvent("newstate", { statename = "wakeup" })
+    p.advance(Hold.CAP - 0.01)
+    ok(not p.components.grue.running, "released before the cap")
+    p.advance(0.02)
+    ok(p.components.grue.running, "still held after the cap")
+end)
+
+test("hold: death and removal release it and drop the listeners", function()
+    for _, ev in ipairs({ "death", "onremove" }) do
+        local p = player()
+        Hold.Start(p, 0.2)
+        p:PushEvent(ev)
+        ok(p.components.grue.immunity[Hold.SOURCE] == nil, ev .. " kept the immunity")
+        eq(#(p.listeners.newstate or {}), 0, ev .. " left a newstate listener")
+        p.advance(Hold.CAP + 1)
+        eq(p.components.grue.starts, 1, ev .. " grue starts")
+    end
+end)
+
+test("hold: a player standing in light stays immune after release", function()
+    local p = player()
+    p.components.grue.immunity.light = true
+    Hold.Start(p, 0.2)
+    p:PushEvent("newstate", { statename = "idle" })
+    p.advance(1)
+    ok(not p.components.grue.running, "light immunity was dropped")
+end)
+
+test("hold: revive helper order matches the game", function()
+    local p = player()
+    p:ListenForEvent("usedtouchstone", function(inst) Hold.Start(inst, 0.2) end)
+    revive(p)
+    ok(not p.components.grue.running, "grue started in the revive")
+end)
+
+-------------------------------------------------------------------------------
+-- Feature 2: presets
+
+local Presets = require("safertouchstones/presets")
+local R = Presets.LIGHT_RADIUS
+
+local function frame(D, it) -- local (a, b) around the light centre
+    return (it.x + it.z) * SQ - D, (it.z - it.x) * SQ
+end
+
+local function check_build(id, opts, label)
+    local built = Presets.Build(id, opts)
+    local items, D = built.items, built.D
+    local by = {}
+    local plants, lights, anchors, blockers, decor = {}, {}, {}, {}, {}
+    for _, it in ipairs(items) do
+        by[it.prefab] = (by[it.prefab] or 0) + 1
+        if it.plant then plants[#plants + 1] = it end
+        if it.light then lights[#lights + 1] = it end
+        if it.anchor then anchors[#anchors + 1] = it end
+        if Presets.BLOCKERS[it.prefab] then blockers[#blockers + 1] = it end
+        if it.decor then decor[#decor + 1] = it end
+    end
+    local t = built.torches
+    local stone = { x = 0, z = 0 }
+
+    eq(by.resurrectionstone, 1, label .. " stones")
+    eq(by.pighead, 4, label .. " pig heads")
+    eq(by.grass, 2 * t, label .. " grass")
+    if opts.twiggy then
+        eq(by.sapling, nil, label .. " saplings in a twiggy world")
+        eq(by.twigs or 0, math.floor(2 * t * (opts.sapling_mult or 1) + 0.5), label .. " loose twigs")
+        if opts.twiggytree_active and not opts.compact then ok((by.twiggytree or 0) >= 1, label .. " no twiggy tree") end
+    else
+        eq(by.sapling, 2 * t, label .. " saplings")
+        eq(by.twigs, nil, label .. " loose twigs in a sapling world")
+    end
+    if opts.compact then
+        eq(t, 3, label .. " compact torches")
+        for _, d in ipairs(decor) do
+            ok(d.prefab == "twiggytree", label .. " compact has decor " .. d.prefab)
+        end
+    else
+        ok(t >= 3 and t <= 5, label .. " torches " .. t)
+    end
+
+    -- Spacing between plants.
+    for i = 1, #plants do
+        for j = i + 1, #plants do
+            ok(dist(plants[i], plants[j]) >= Presets.SPACING - EPS, label .. " plants too close")
+        end
+    end
+
+    -- Floor: no light at its peak reaches within 6 of the stone.
+    for _, l in ipairs(lights) do
+        ok(dist(l, stone) - Presets.PeakRadius(l.prefab) >= Presets.FLOOR - EPS,
+            label .. " " .. l.prefab .. " lights within the floor")
+    end
+    -- Anchor edge within [floor, ceiling]; full presets roll at most EDGE_MAX
+    -- unless the floor pushed the light out (bulbs).
+    local edge = math.huge
+    for _, a in ipairs(anchors) do edge = math.min(edge, dist(a, stone) - R[a.prefab]) end
+    ok(edge >= Presets.FLOOR - EPS, label .. " anchor edge below the floor: " .. edge)
+    ok(edge <= Presets.ALL[id].ceiling + EPS, label .. " anchor edge above the ceiling: " .. edge)
+
+    -- Every plant can be picked from inside a light.
+    local reach = {}
+    for _, l in ipairs(lights) do
+        if not l.prefab:find("withered") then reach[#reach + 1] = l end
+    end
+    local bulbs = Presets.ALL[id].lights == nil and false or id == "bulb_bed" or id == "mud_glowbed"
+    for _, p in ipairs(plants) do
+        local covered = false
+        for _, l in ipairs(reach) do
+            local r = R[l.prefab]
+            if bulbs then r = 2.5 end -- bulbs: within 2.5 of the tree, inside the bulbs' light
+            if dist(p, l) <= r + Presets.EDGE_BAND + EPS then covered = true break end
+        end
+        ok(covered, label .. " plant " .. p.prefab .. " out of reach")
+    end
+    if bulbs then
+        -- 2 torches' worth inside the tree's own light, lit while every bulb recharges.
+        local tree
+        for _, l in ipairs(lights) do if l.prefab == "mushtree_small" then tree = l end end
+        local g, s = 0, 0
+        for _, p in ipairs(plants) do
+            if dist(p, tree) <= 1.8 + EPS then
+                if p.prefab == "grass" then g = g + 1 else s = s + 1 end
+            end
+        end
+        ok(g >= 4 and s >= math.min(4, by.twigs or by.sapling or 0), label .. " core plants " .. g .. "/" .. s)
+    end
+
+    -- Blockers keep 1 unit from plants; decor stays out of the lane.
+    for _, b in ipairs(blockers) do
+        for _, p in ipairs(plants) do
+            ok(dist(b, p) >= 1 - EPS, label .. " " .. b.prefab .. " too close to a plant")
+        end
+    end
+    for _, d in ipairs(decor) do
+        local a, b = frame(D, d)
+        ok(not (a + D > 0 and a < 0 and math.abs(b) < 1.5), label .. " " .. d.prefab .. " in the lane")
+    end
+    return built
+end
+
+local IDS = {}
+for id in pairs(Presets.ALL) do IDS[#IDS + 1] = id end
+table.sort(IDS)
+
+test("presets: every preset holds its rules over many seeds", function()
+    for _, id in ipairs(IDS) do
+        for seed = 1, 120 do
+            local base = { rng = lcg(seed * 7919 + #id) }
+            check_build(id, base, id .. "#" .. seed)
+            check_build(id, { rng = lcg(seed * 31 + 5), torches = 5 }, id .. " t5 #" .. seed)
+            check_build(id, { rng = lcg(seed * 17 + 3), compact = true }, id .. " compact #" .. seed)
+            check_build(id, { rng = lcg(seed * 13 + 1), twiggy = true, twiggytree_active = true }, id .. " twiggy #" .. seed)
+            check_build(id, { rng = lcg(seed * 11 + 2), twiggy = true, twiggytree_active = true, sapling_mult = 0.5 }, id .. " twiggy rare #" .. seed)
+        end
+    end
+end)
+
+test("presets: torch roll is 3/4/5 at 40/40/20", function()
+    local rng, n = lcg(42), 20000
+    local c = { [3] = 0, [4] = 0, [5] = 0 }
+    for _ = 1, n do local t = Presets.RollTorches(rng); c[t] = c[t] + 1 end
+    ok(math.abs(c[3] / n - 0.4) < 0.02 and math.abs(c[4] / n - 0.4) < 0.02 and math.abs(c[5] / n - 0.2) < 0.02,
+        string.format("roll %d/%d/%d", c[3], c[4], c[5]))
+end)
+
+test("presets: sinkhole meadow follows the world's twiggy tree swap", function()
+    local function tree(opts)
+        for _, it in ipairs(Presets.Build("sinkhole_meadow", opts).items) do
+            if it.prefab == "twiggytree" or it.prefab == "evergreen" then return it.prefab end
+        end
+    end
+    eq(tree({ rng = lcg(1) }), "evergreen", "sapling world")
+    eq(tree({ rng = lcg(1), twiggy = true, twiggytree_active = true }), "twiggytree", "twiggy world")
+    for _, it in ipairs(Presets.Build("sinkhole_meadow_swamp", { rng = lcg(1), twiggy = true, twiggytree_active = true }).items) do
+        ok(it.prefab ~= "cave_fern", "fern in the swamp variant")
+    end
+end)
+
+test("presets: red grotto stalagmites follow the variant", function()
+    local function has(id, prefab)
+        for _, it in ipairs(Presets.Build(id, { rng = lcg(3) }).items) do if it.prefab == prefab then return true end end
+        return false
+    end
+    ok(has("red_grotto", "stalagmite") and not has("red_grotto", "stalagmite_tall"), "red forest variant")
+    ok(has("red_grotto_tall", "stalagmite_tall") and not has("red_grotto_tall", "stalagmite"), "rocky variant")
+end)
+
+test("presets: the oasis light stays within 12", function()
+    for seed = 1, 200 do
+        local built = Presets.Build("fumarole_oasis", { rng = lcg(seed) })
+        ok(built.D - 5 <= 12 + EPS, "oasis edge " .. (built.D - 5))
+    end
+end)
+
+-------------------------------------------------------------------------------
+-- Feature 2: biome choice
+
+local Biomes = require("safertouchstones/biomes")
+local VANILLA_TASKS = {
+    "MudWorld", "MudCave", "MudLights", "MudPit", "BigBatCave", "RockyLand", "RedForest", "GreenForest",
+    "BlueForest", "SpillagmiteCaverns", "SwampySinkhole", "CaveSwamp", "UndergroundForest", "PleasantSinkhole",
+    "FungalNoiseForest", "FungalNoiseMeadow", "BatCloister", "RabbitTown", "RabbitCity", "SpiderLand",
+    "RabbitSpiderWar", "CentipedeCaveTask",
+}
+
+test("biomes: every vanilla stone task has its own list, and every listed preset exists", function()
+    for _, task in ipairs(VANILLA_TASKS) do
+        ok(Biomes.TASKS[task] ~= nil, task .. " has no list")
+        for _, id in ipairs(Biomes.TASKS[task]) do ok(Presets.ALL[id] ~= nil, id .. " isn't a preset") end
+    end
+    for _, id in ipairs(Biomes.ANY) do ok(Presets.ALL[id] ~= nil, id .. " isn't a preset") end
+    for id in pairs(Presets.ALL) do ok(Biomes.KIND[id] ~= nil, id .. " has no kind") end
+end)
+
+test("biomes: rocky and bat-cave stones never get a shaft", function()
+    local settings = { {}, { mushtree = "never" }, { mushtree = "rare", flower_cave = "never" } }
+    for task in pairs(Biomes.NO_SHAFT) do
+        for _, o in ipairs(settings) do
+            for _, id in ipairs(Biomes.Candidates(task, o, true)) do
+                ok(Biomes.KIND[id] ~= "shaft", task .. " got " .. id)
+            end
+        end
+    end
+    eq(#Biomes.Candidates("RockyLand", { mushtree = "never" }, true), 0, "rocky with no mushroom trees falls to vanilla")
+end)
+
+test("biomes: world settings take lights out", function()
+    for _, task in ipairs(VANILLA_TASKS) do
+        for _, id in ipairs(Biomes.Candidates(task, { cavelight = "never" }, true)) do
+            ok(Biomes.KIND[id] ~= "shaft", task .. " shaft with sinkhole lights off")
+        end
+        for _, id in ipairs(Biomes.Candidates(task, { flower_cave = "rare" }, true)) do
+            ok(Biomes.KIND[id] ~= "bulbs", task .. " bulbs with light flowers rare")
+        end
+    end
+    local mud = Biomes.Candidates("MudWorld", { flower_cave = "never" }, true)
+    eq(table.concat(mud, ","), "twin_lanterns,sunbeam_patch", "mud falls back")
+    eq(Biomes.Choose("MudWorld", { mushtree = "never", cavelight = "never" }, lcg(1), true), nil, "nothing left: vanilla")
+    ok(Biomes.Allowed("sunbeam_patch", { cavelight = "slow" }), "slow sinkhole lights don't remove shafts")
+end)
+
+test("biomes: weights 2 for night-lit presets, 1 for shafts", function()
+    local rng, n = lcg(9), 30000
+    local c = {}
+    for _ = 1, n do
+        local id = Biomes.Choose("GreenForest", {}, rng, true)
+        c[id] = (c[id] or 0) + 1
+    end
+    ok(math.abs(c.green_hollow / n - 0.4) < 0.02, "green hollow " .. c.green_hollow)
+    ok(math.abs(c.bulb_bed / n - 0.4) < 0.02, "bulb bed " .. c.bulb_bed)
+    ok(math.abs(c.sinkhole_meadow / n - 0.2) < 0.02, "sinkhole meadow " .. c.sinkhole_meadow)
+end)
+
+test("biomes: unknown tasks use the fallback list; matching off uses every base preset", function()
+    eq(table.concat(Biomes.Candidates("SomeModTask", {}, true), ","), "twin_lanterns,sunbeam_patch", "fallback")
+    eq(#Biomes.Candidates("CentipedeCaveTask", {}, false), #Biomes.ANY, "matching off")
+end)
+
+-------------------------------------------------------------------------------
+-- Feature 2: worldgen hooks
+
+local Worldgen = require("safertouchstones/worldgen")
+local NODE_TYPE = { Default = 0, Blank = 1, Background = 2, Room = 5, BackgroundRoom = 6 }
+local IMPASSABLE = 1
+local function wenv(seed)
+    return {
+        NODE_TYPE = NODE_TYPE, LAYOUT_STATIC = 0,
+        IsImpassableTile = function(tile) return tile == IMPASSABLE end,
+        IsPrefabInactive = function() return false end,
+        VanillaLayout = function() return { ground = { { 9, 9 }, { 9, 9 } }, ground_types = { "types" } } end,
+        rng = lcg(seed or 1), print = function() end,
+    }
+end
+
+test("worldgen: Caves stones become presets for their task; forest stones stay vanilla", function()
+    local Level = {}
+    function Level:ChooseSetPieces()
+        self.chosen_tasks = {
+            { id = "MudWorld", set_pieces = { { name = "ResurrectionStone" }, { name = "Other" } } },
+            { id = "CentipedeCaveTask", set_pieces = { { name = "ResurrectionStone" } } },
+        }
+    end
+    local cfg = { match_biome = true }
+    Worldgen.WrapLevel(Level, cfg, wenv())
+    local cave = setmetatable({ location = "cave", overrides = { sapling = "rare" } }, { __index = Level })
+    cave:ChooseSetPieces()
+    local mud = Worldgen.PresetFromName(cave.chosen_tasks[1].set_pieces[1].name)
+    ok(mud == "mud_glowbed" or mud == "bulb_bed", "mud got " .. tostring(cave.chosen_tasks[1].set_pieces[1].name))
+    eq(cave.chosen_tasks[1].set_pieces[2].name, "Other", "other set piece")
+    eq(cave.chosen_tasks[2].set_pieces[1].name, "SaferTouchStones_fumarole_oasis", "fumarole")
+    eq(cfg.overrides.sapling, "rare", "overrides kept for placement")
+    local forest = setmetatable({ location = "forest" }, { __index = Level })
+    forest:ChooseSetPieces()
+    eq(forest.chosen_tasks[1].set_pieces[1].name, "ResurrectionStone", "forest stone")
+end)
+
+local function fumarole_task(nodes)
+    local original = { { name = "SaferTouchStones_fumarole_oasis" }, { name = "SomeOtherPiece" } }
+    return { id = "CentipedeCaveTask", set_pieces = original, nodes = nodes }, original
+end
+local function node(name, type, extra)
+    local n = { data = { name = name, type = type, value = 2, terrain_contents = {} } }
+    for k, v in pairs(extra or {}) do n.data[k] = v end
+    return n
+end
+
+test("worldgen: the oasis goes to a background vent node, never mutating the shared list", function()
+    local nest = node("CentipedeNest", NODE_TYPE.Room)
+    local bg = node("background", NODE_TYPE.Background)
+    local bgroom = node("background", NODE_TYPE.BackgroundRoom)
+    local task, original = fumarole_task({ nest = nest, bg = bg, bgroom = bgroom })
+    local Story, seen = {}, nil
+    function Story:InsertAdditionalSetPieces(task_nodes)
+        local tasks = task_nodes or self.rootNode:GetChildren()
+        for _, t in pairs(tasks) do
+            seen = {}
+            for _, p in ipairs(t.set_pieces) do seen[#seen + 1] = p.name end
+        end
+    end
+    Worldgen.WrapStory(Story, wenv())
+    local story = setmetatable({ rootNode = { GetChildren = function() return { task } end } }, { __index = Story })
+    story:InsertAdditionalSetPieces()
+    eq(table.concat(seen, ","), "SomeOtherPiece", "vanilla saw the oasis")
+    ok(task.set_pieces == original and #original == 2, "set_pieces list changed")
+    eq(bg.data.terrain_contents.countstaticlayouts["SaferTouchStones_fumarole_oasis"], 1, "oasis node")
+    ok(nest.data.terrain_contents.countstaticlayouts == nil, "oasis in the nest")
+    -- Called again on retry with the same list: still finds the oasis.
+    bg.data.terrain_contents = {}
+    story:InsertAdditionalSetPieces({ task })
+    eq(bg.data.terrain_contents.countstaticlayouts["SaferTouchStones_fumarole_oasis"], 1, "oasis on retry")
+end)
+
+test("worldgen: fumarole node order: vent rooms next, the nest only when nothing else fits", function()
+    local env = wenv()
+    local nest = node("CentipedeNest", NODE_TYPE.Room)
+    local vents = node("VentsRoom", NODE_TYPE.Default)
+    local entrance = node("VentsRoom", NODE_TYPE.Default, { entrance = true })
+    local wall = node("background", NODE_TYPE.Background, { value = IMPASSABLE })
+    eq(Worldgen.PickFumaroleNode({ nodes = { nest = nest, vents = vents, wall = wall } }, env), vents, "vent room")
+    eq(Worldgen.PickFumaroleNode({ nodes = { nest = nest, entrance = entrance, wall = wall } }, env), nest, "only the nest")
+    eq(Worldgen.PickFumaroleNode({ nodes = { entrance = entrance, wall = wall } }, env), nil, "nothing")
+end)
+
+local function fake_layouts(fits)
+    local calls = {}
+    local obj = {}
+    function obj.Convert(node_id, item, addEntity)
+        calls[#calls + 1] = "vanilla:" .. item
+        local out = addEntity.args.entitiesOut
+        out.resurrectionstone = out.resurrectionstone or {}
+        table.insert(out.resurrectionstone, {})
+    end
+    function obj.ConvertLayoutToEntitylist(layout)
+        local list = {}
+        for prefab, ps in pairs(layout.layout) do
+            for _, p in ipairs(ps) do list[#list + 1] = { prefab = prefab, x = p.x, y = p.y } end
+        end
+        return list
+    end
+    function obj.ReserveAndPlaceLayout(node_id, layout, prefabs, addEntity)
+        local step = #calls + 1
+        calls[step] = layout.name
+        if fits[step] then
+            for _, p in ipairs(prefabs) do
+                local out = addEntity.args.entitiesOut
+                out[p.prefab] = out[p.prefab] or {}
+                table.insert(out[p.prefab], p)
+            end
+        end
+    end
+    return obj, calls
+end
+local function add_fn() return { args = { entitiesOut = {} } } end
+
+test("worldgen: Convert falls back full -> compact -> vanilla, and leaves other layouts alone", function()
+    local cfg = { overrides = {} }
+    local obj, calls = fake_layouts({ true })
+    Worldgen.WrapConvert(obj, cfg, wenv())
+    local add = add_fn()
+    obj.Convert(1, "SaferTouchStones_twin_lanterns", add)
+    eq(#calls, 1, "full fit calls")
+    eq(#add.args.entitiesOut.resurrectionstone, 1, "stones")
+    eq(#add.args.entitiesOut.mushtree_tall, 2, "trees")
+
+    obj, calls = fake_layouts({ false, true })
+    Worldgen.WrapConvert(obj, cfg, wenv())
+    add = add_fn()
+    obj.Convert(1, "SaferTouchStones_twin_lanterns", add)
+    eq(#calls, 2, "compact calls")
+    eq(#add.args.entitiesOut.grass, 6, "compact grass")
+
+    obj, calls = fake_layouts({})
+    Worldgen.WrapConvert(obj, cfg, wenv())
+    add = add_fn()
+    obj.Convert(1, "SaferTouchStones_twin_lanterns", add)
+    eq(calls[3], "vanilla:ResurrectionStone", "vanilla fallback")
+    eq(#add.args.entitiesOut.resurrectionstone, 1, "fallback stone")
+
+    obj, calls = fake_layouts({})
+    Worldgen.WrapConvert(obj, cfg, wenv())
+    obj.Convert(1, "Maxwell1", add_fn())
+    eq(calls[1], "vanilla:Maxwell1", "other layout")
+end)
+
+test("worldgen: the layout's ground covers every item and puts the vanilla patch under the stone", function()
+    local env = wenv()
+    for seed = 1, 40 do
+        for _, id in ipairs(IDS) do
+            local layout = Worldgen.BuildLayout("x", id, { rng = lcg(seed) }, env.VanillaLayout(), env)
+            local N = #layout.ground
+            eq(N % 2, 0, id .. " ground size even")
+            local sx, sy
+            for prefab, ps in pairs(layout.layout) do
+                for _, p in ipairs(ps) do
+                    ok(math.abs(p.x) <= N / 2 - 0.5 + EPS and math.abs(p.y) <= N / 2 - 0.5 + EPS, id .. " " .. prefab .. " outside the ground")
+                    if prefab == "resurrectionstone" then sx, sy = p.x, p.y end
+                end
+            end
+            eq(sx, math.floor(sx), id .. " stone on a whole tile")
+            local patch = 0
+            for r = 1, N do for c = 1, N do if layout.ground[r][c] ~= 0 then patch = patch + 1 end end end
+            eq(patch, 4, id .. " patch tiles")
+            -- Columns N/2 + x and N/2 + 1 + x hold the patch.
+            eq(layout.ground[N / 2 + sy][N / 2 + sx], 9, id .. " patch under the stone")
+            eq(layout.ground[N / 2 + 1 + sy][N / 2 + 1 + sx], 9, id .. " patch under the stone")
+        end
+    end
+end)
+
+test("worldgen: twiggy worlds get loose twigs scaled by the sapling setting", function()
+    local env = wenv()
+    env.IsPrefabInactive = function(prefab) return prefab == "sapling" end
+    local opts = Worldgen.PlaceOpts({ overrides = { sapling = "uncommon" } }, env, true)
+    ok(opts.twiggy and opts.twiggytree_active, "twiggy flags")
+    eq(opts.sapling_mult, 0.75, "uncommon")
+    local by = {}
+    for _, it in ipairs(Presets.Build("twin_lanterns", opts).items) do by[it.prefab] = (by[it.prefab] or 0) + 1 end
+    eq(by.twigs, 5, "6 twigs at 0.75, rounded")
+    eq(by.sapling, nil, "saplings")
+end)
+
+print(string.format("%d tests, %d failed", count, failures))
+os.exit(failures == 0 and 0 or 1)
