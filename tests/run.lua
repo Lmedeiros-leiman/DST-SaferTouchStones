@@ -206,9 +206,7 @@ local function check_build(id, opts, label)
     end
     if opts.compact then
         eq(t, 3, label .. " compact torches")
-        for _, d in ipairs(decor) do
-            ok(d.prefab == "twiggytree", label .. " compact has decor " .. d.prefab)
-        end
+        eq(#decor, 0, label .. " compact has decor")
     else
         ok(t >= 3 and t <= 5, label .. " torches " .. t)
     end
@@ -327,6 +325,32 @@ test("presets: the oasis light stays within 12", function()
     end
 end)
 
+test("presets: oasis withered flowers sit within 3 of the beam, on its far half", function()
+    for seed = 1, 2000 do
+        local built = Presets.Build("fumarole_oasis", { rng = lcg(seed) })
+        for _, it in ipairs(built.items) do
+            if it.prefab == "flower_cave_withered" then
+                local a, b = frame(built.D, it)
+                ok(math.sqrt(a * a + b * b) <= 3 + EPS and a > 0, "withered flower at " .. a .. "," .. b .. " seed " .. seed)
+            end
+        end
+    end
+end)
+
+test("presets: decor stays out of the lane over many builds", function()
+    for _, id in ipairs({ "mud_glowbed", "fumarole_oasis", "warren_verge", "sunbeam_patch" }) do
+        for seed = 1, 3000 do
+            local built = Presets.Build(id, { rng = lcg(seed * 3 + 7) })
+            for _, it in ipairs(built.items) do
+                if it.decor then
+                    local a, b = frame(built.D, it)
+                    ok(not (a + built.D > 0 and a < 0 and math.abs(b) < 1.5), id .. " " .. it.prefab .. " in the lane, seed " .. seed)
+                end
+            end
+        end
+    end
+end)
+
 -------------------------------------------------------------------------------
 -- Feature 2: biome choice
 
@@ -430,7 +454,7 @@ test("worldgen: Caves stones become presets for their task; forest stones stay v
 end)
 
 local function fumarole_task(nodes)
-    local original = { { name = "SaferTouchStones_fumarole_oasis" }, { name = "SomeOtherPiece" } }
+    local original = { { name = "SaferTouchStones_fumarole_oasis" }, { name = "SomeOtherPiece" }, { name = "ResurrectionStone" } }
     return { id = "CentipedeCaveTask", set_pieces = original, nodes = nodes }, original
 end
 local function node(name, type, extra)
@@ -455,8 +479,8 @@ test("worldgen: the oasis goes to a background vent node, never mutating the sha
     Worldgen.WrapStory(Story, wenv())
     local story = setmetatable({ rootNode = { GetChildren = function() return { task } end } }, { __index = Story })
     story:InsertAdditionalSetPieces()
-    eq(table.concat(seen, ","), "SomeOtherPiece", "vanilla saw the oasis")
-    ok(task.set_pieces == original and #original == 2, "set_pieces list changed")
+    eq(table.concat(seen, ","), "SomeOtherPiece,ResurrectionStone", "vanilla saw the oasis, or missed a vanilla stone")
+    ok(task.set_pieces == original and #original == 3, "set_pieces list changed")
     eq(bg.data.terrain_contents.countstaticlayouts["SaferTouchStones_fumarole_oasis"], 1, "oasis node")
     ok(nest.data.terrain_contents.countstaticlayouts == nil, "oasis in the nest")
     -- Called again on retry with the same list: still finds the oasis.
@@ -476,7 +500,8 @@ test("worldgen: fumarole node order: vent rooms next, the nest only when nothing
     eq(Worldgen.PickFumaroleNode({ nodes = { entrance = entrance, wall = wall } }, env), nil, "nothing")
 end)
 
-local function fake_layouts(fits)
+-- obj_layout stand-in: a layout fits when its ground matrix is at most `limit` tiles wide.
+local function fake_layouts(limit)
     local calls = {}
     local obj = {}
     function obj.Convert(node_id, item, addEntity)
@@ -493,9 +518,8 @@ local function fake_layouts(fits)
         return list
     end
     function obj.ReserveAndPlaceLayout(node_id, layout, prefabs, addEntity)
-        local step = #calls + 1
-        calls[step] = layout.name
-        if fits[step] then
+        calls[#calls + 1] = #layout.ground
+        if #layout.ground <= limit then
             for _, p in ipairs(prefabs) do
                 local out = addEntity.args.entitiesOut
                 out[p.prefab] = out[p.prefab] or {}
@@ -507,34 +531,57 @@ local function fake_layouts(fits)
 end
 local function add_fn() return { args = { entitiesOut = {} } } end
 
-test("worldgen: Convert falls back full -> compact -> vanilla, and leaves other layouts alone", function()
+test("worldgen: Convert falls back full -> smaller compact -> vanilla, and leaves other layouts alone", function()
     local cfg = { overrides = {} }
-    local obj, calls = fake_layouts({ true })
-    Worldgen.WrapConvert(obj, cfg, wenv())
-    local add = add_fn()
-    obj.Convert(1, "SaferTouchStones_twin_lanterns", add)
-    eq(#calls, 1, "full fit calls")
-    eq(#add.args.entitiesOut.resurrectionstone, 1, "stones")
-    eq(#add.args.entitiesOut.mushtree_tall, 2, "trees")
+    for _, id in ipairs(IDS) do
+        for _, twiggy in ipairs({ false, true }) do
+            local env = wenv(#id * 7 + (twiggy and 1 or 0))
+            env.IsPrefabInactive = function(prefab) return twiggy and prefab == "sapling" end
+            -- Everything fits: the full preset, one reservation.
+            local obj, calls = fake_layouts(99)
+            Worldgen.WrapConvert(obj, cfg, env)
+            local add = add_fn()
+            obj.Convert(1, "SaferTouchStones_" .. id, add)
+            eq(#calls, 1, id .. " full fit calls")
+            eq(#add.args.entitiesOut.resurrectionstone, 1, id .. " stones")
+            -- Room for 5 tiles only: the compact preset, still with its light and plants.
+            obj, calls = fake_layouts(5)
+            Worldgen.WrapConvert(obj, cfg, env)
+            add = add_fn()
+            obj.Convert(1, "SaferTouchStones_" .. id, add)
+            eq(#add.args.entitiesOut.resurrectionstone, 1, id .. " compact stones")
+            ok(add.args.entitiesOut.grass ~= nil, id .. " compact fell to vanilla (calls " .. table.concat(calls, ",") .. ")")
+            for i = 2, #calls do ok(type(calls[i]) ~= "number" or calls[i] < calls[1], id .. " retry not smaller") end
+            -- No room: the vanilla stone.
+            obj, calls = fake_layouts(2)
+            Worldgen.WrapConvert(obj, cfg, env)
+            add = add_fn()
+            obj.Convert(1, "SaferTouchStones_" .. id, add)
+            eq(calls[#calls], "vanilla:ResurrectionStone", id .. " vanilla fallback")
+            eq(#add.args.entitiesOut.resurrectionstone, 1, id .. " fallback stone")
+        end
+    end
 
-    obj, calls = fake_layouts({ false, true })
-    Worldgen.WrapConvert(obj, cfg, wenv())
-    add = add_fn()
-    obj.Convert(1, "SaferTouchStones_twin_lanterns", add)
-    eq(#calls, 2, "compact calls")
-    eq(#add.args.entitiesOut.grass, 6, "compact grass")
-
-    obj, calls = fake_layouts({})
-    Worldgen.WrapConvert(obj, cfg, wenv())
-    add = add_fn()
-    obj.Convert(1, "SaferTouchStones_twin_lanterns", add)
-    eq(calls[3], "vanilla:ResurrectionStone", "vanilla fallback")
-    eq(#add.args.entitiesOut.resurrectionstone, 1, "fallback stone")
-
-    obj, calls = fake_layouts({})
+    local obj, calls = fake_layouts(99)
     Worldgen.WrapConvert(obj, cfg, wenv())
     obj.Convert(1, "Maxwell1", add_fn())
     eq(calls[1], "vanilla:Maxwell1", "other layout")
+end)
+
+test("worldgen: compact layouts fit 5 tiles, full ones 7", function()
+    local env = wenv()
+    for seed = 1, 60 do
+        for _, id in ipairs(IDS) do
+            for _, twiggy in ipairs({ false, true }) do
+                local opts = { rng = lcg(seed * 5 + 1), twiggy = twiggy, twiggytree_active = twiggy }
+                local full = Worldgen.BuildLayout("x", id, opts, env.VanillaLayout(), env)
+                ok(#full.ground <= 7, id .. " full needs " .. #full.ground)
+                opts.compact = true
+                local compact = Worldgen.BuildLayout("x", id, opts, env.VanillaLayout(), env)
+                ok(#compact.ground <= 5, id .. " compact needs " .. #compact.ground)
+            end
+        end
+    end
 end)
 
 test("worldgen: the layout's ground covers every item and puts the vanilla patch under the stone", function()
@@ -543,15 +590,16 @@ test("worldgen: the layout's ground covers every item and puts the vanilla patch
         for _, id in ipairs(IDS) do
             local layout = Worldgen.BuildLayout("x", id, { rng = lcg(seed) }, env.VanillaLayout(), env)
             local N = #layout.ground
-            eq(N % 2, 0, id .. " ground size even")
             local sx, sy
             for prefab, ps in pairs(layout.layout) do
                 for _, p in ipairs(ps) do
-                    ok(math.abs(p.x) <= N / 2 - 0.5 + EPS and math.abs(p.y) <= N / 2 - 0.5 + EPS, id .. " " .. prefab .. " outside the ground")
+                    ok(math.abs(p.x) <= N / 2 - Worldgen.MARGIN + EPS and math.abs(p.y) <= N / 2 - Worldgen.MARGIN + EPS, id .. " " .. prefab .. " outside the ground")
                     if prefab == "resurrectionstone" then sx, sy = p.x, p.y end
                 end
             end
-            eq(sx, math.floor(sx), id .. " stone on a whole tile")
+            -- The stone keeps a tile corner: N/2 + its x is a whole number.
+            eq(N / 2 + sx, math.floor(N / 2 + sx), id .. " stone off a tile corner")
+            eq(N / 2 + sy, math.floor(N / 2 + sy), id .. " stone off a tile corner")
             local patch = 0
             for r = 1, N do for c = 1, N do if layout.ground[r][c] ~= 0 then patch = patch + 1 end end end
             eq(patch, 4, id .. " patch tiles")

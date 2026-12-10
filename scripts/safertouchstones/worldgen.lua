@@ -24,18 +24,33 @@ function Worldgen.PresetFromName(name)
     return Presets.ALL[id] ~= nil and id or nil
 end
 
-local function is_stone(name)
-    return name == Worldgen.VANILLA or Worldgen.PresetFromName(name) ~= nil
+-- Only the oasis gets the mod's node choice; any other stone in the fumarole
+-- (biome matching off, or the oasis's light turned off) keeps vanilla's.
+local function is_oasis(name)
+    return Worldgen.PresetFromName(name) == "fumarole_oasis"
 end
 
 -------------------------------------------------------------------------------
 -- Layout
 
-local function round(x) return math.floor(x + 0.5) end
+Worldgen.MARGIN = 0.25 -- tiles kept between an item and the edge of the reserved square
+
+-- A shift c in [lo, hi] with c - f a whole number, nearest the middle; nil if none.
+local function shift(lo, hi, f)
+    if lo > hi then return nil end
+    local c = math.floor((lo + hi) / 2 - f + 0.5) + f
+    if c < lo then c = c + 1 elseif c > hi then c = c - 1 end
+    if c < lo - 1e-9 or c > hi + 1e-9 then return nil end
+    return c
+end
 
 -- One layout table for ReserveAndPlaceLayout. `vanilla` is the vanilla
 -- ResurrectionStone layout: its 2x2 ground patch goes under the stone, and the
 -- ground matrix covers the whole preset so the reservation does too.
+--
+-- An item at layout x lands on ground column N/2 + 0.5 + x. The stone keeps a
+-- tile corner (as in vanilla, N = 2) when N/2 + its x is a whole number, so for
+-- odd N the stone sits on a half tile of the layout. The smallest N wins.
 function Worldgen.BuildLayout(name, id, opts, vanilla, env)
     local built = Presets.Build(id, opts)
 
@@ -45,25 +60,28 @@ function Worldgen.BuildLayout(name, id, opts, vanilla, env)
         minx, maxx = math.min(minx, it.tx), math.max(maxx, it.tx)
         miny, maxy = math.min(miny, it.ty), math.max(maxy, it.ty)
     end
-    -- Centre the reservation on the preset, keeping the stone on a whole tile.
-    local cx, cy = round((minx + maxx) / 2), round((miny + maxy) / 2)
-    local maxabs = 0
-    local layout = {}
-    for _, it in ipairs(built.items) do
-        local x, y = it.tx - cx, it.ty - cy
-        maxabs = math.max(maxabs, math.abs(x), math.abs(y))
-        layout[it.prefab] = layout[it.prefab] or {}
-        table.insert(layout[it.prefab], { x = x, y = y })
+
+    local N, cx, cy = 2, nil, nil
+    while true do
+        local half, f = N / 2 - Worldgen.MARGIN, (N / 2) % 1
+        cx = shift(maxx - half, minx + half, f)
+        cy = shift(maxy - half, miny + half, f)
+        if cx ~= nil and cy ~= nil then break end
+        N = N + 1
     end
 
-    local N = 2 * math.ceil(maxabs + 0.5)
+    local layout = {}
+    for _, it in ipairs(built.items) do
+        layout[it.prefab] = layout[it.prefab] or {}
+        table.insert(layout[it.prefab], { x = it.tx - cx, y = it.ty - cy })
+    end
+
     local ground = {}
     for r = 1, N do
         ground[r] = {}
         for c = 1, N do ground[r][c] = 0 end
     end
-    -- An item at layout x lands on ground column N/2 + 0.5 + x; the stone sits
-    -- at -cx, so its 2x2 patch spans columns N/2 - cx and N/2 + 1 - cx.
+    -- The stone sits at -cx: its 2x2 patch spans columns N/2 - cx and N/2 + 1 - cx.
     local vg = vanilla.ground
     for r = 1, #vg do
         for c = 1, #vg[r] do
@@ -149,7 +167,7 @@ function Worldgen.WrapStory(Story, env)
             if task.id == Worldgen.FUMAROLE and task.set_pieces ~= nil then
                 local rest, ours = {}, {}
                 for _, piece in ipairs(task.set_pieces) do
-                    table.insert(is_stone(piece.name) and ours or rest, piece)
+                    table.insert(is_oasis(piece.name) and ours or rest, piece)
                 end
                 if #ours > 0 then
                     -- Never edit the shared list: a failed generation retries from it.
@@ -204,18 +222,34 @@ function Worldgen.WrapConvert(obj_layout, cfg, env)
         end
         local out = addEntity.args.entitiesOut
         local function stones() return out.resurrectionstone ~= nil and #out.resurrectionstone or 0 end
-        for _, compact in ipairs({ false, true }) do
+        local function try(layout)
             local before = stones()
+            local prefabs = obj_layout.ConvertLayoutToEntitylist(layout)
+            obj_layout.ReserveAndPlaceLayout(node_id, layout, prefabs, addEntity)
+            return stones() > before
+        end
+        local function build(compact)
             local ok, layout = pcall(Worldgen.BuildLayout, item, id, Worldgen.PlaceOpts(cfg, env, compact), env.VanillaLayout(), env)
-            if ok then
-                local prefabs = obj_layout.ConvertLayoutToEntitylist(layout)
-                obj_layout.ReserveAndPlaceLayout(node_id, layout, prefabs, addEntity)
-                if stones() > before then
-                    return
-                end
-            else
+            if not ok then
                 env.print("SaferTouchStones: " .. tostring(layout))
+                return nil
             end
+            return layout
+        end
+
+        local full = build(false)
+        if full ~= nil and try(full) then
+            return
+        end
+        -- The compact version is only worth a try where it needs a smaller
+        -- square: take the smallest of a few rolls.
+        local compact
+        for _ = 1, 5 do
+            local layout = build(true)
+            if layout ~= nil and (compact == nil or #layout.ground < #compact.ground) then compact = layout end
+        end
+        if compact ~= nil and (full == nil or #compact.ground < #full.ground) and try(compact) then
+            return
         end
         env.print("SaferTouchStones: " .. item .. " didn't fit in node " .. tostring(node_id) .. ", placing the vanilla stone")
         return Convert(node_id, Worldgen.VANILLA, addEntity)

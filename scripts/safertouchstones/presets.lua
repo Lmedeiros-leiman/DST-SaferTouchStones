@@ -379,7 +379,7 @@ P.mud_glowbed = {
     plants = bulb_plants,
     decor = function(rng)
         local out = {}
-        for _, p in ipairs(arc(rng, 3, 2.9, 3.4, math.rad(150), 0.8)) do
+        for _, p in ipairs(arc(rng, 3, 2.9, 3.4, math.rad(150), 0.8, in_lane)) do
             out[#out + 1] = { "cave_fern", p[1], p[2] }
         end
         out[#out + 1] = { "stalagmite_tall_low", rand(rng, 3.7, 4.0), rand(rng, -0.8, 0.8) }
@@ -393,14 +393,24 @@ P.fumarole_oasis = {
         for _, p in ipairs(arc(rng, randint(rng, 4, 6), 4.3, 5.2, math.pi, 0.8, in_lane)) do
             out[#out + 1] = { "cave_fern_withered", p[1], p[2] }
         end
-        -- Inside the beam, on its far half: lit by day, and their 2.66 peak
-        -- radius stays clear of the floor.
-        for _ = 1, randint(rng, 1, 2) do
-            out[#out + 1] = { "flower_cave_withered", rand(rng, 0.5, 3), rand(rng, -2, 2), light = true }
+        -- Within 3 of the beam's centre, on its far half: lit by day, and
+        -- their 2.66 peak radius stays clear of the floor.
+        for _, p in ipairs(arc(rng, randint(rng, 1, 2), 0.5, 3, math.rad(80), 0.8)) do
+            out[#out + 1] = { "flower_cave_withered", p[1], p[2], light = true }
         end
         return out
     end,
 }
+
+-- Compact versions must need less room than the full ones: the large shafts
+-- keep their plants in a tight clump near the stone side, and the bulb beds
+-- use single Light Flowers (radius 3), whose smaller flare lets the cluster
+-- sit closer to the stone.
+for _, id in ipairs({ "sunbeam_patch", "lit_path", "fairy_ring", "fumarole_oasis" }) do
+    P[id].compact_plants = clump(-2, 2.5)
+end
+P.bulb_bed.compact_lights = bulbs({ "flower_cave" }, 3, 3)
+P.mud_glowbed.compact_lights = bulbs({ "flower_cave" }, 3, 3)
 
 for id, def in pairs(P) do
     def.id = id
@@ -459,13 +469,13 @@ function Presets.Build(id, opts)
     torches = torches or Presets.RollTorches(rng)
     local n = 2 * torches
 
-    local lights = def.lights(rng)
+    local lights = (opts.compact and def.compact_lights or def.lights)(rng)
     local edge = Presets.FLOOR
     if not opts.compact then edge = rand(rng, Presets.FLOOR, math.min(Presets.EDGE_MAX, def.ceiling)) end
 
-    local plants = place_plants(rng, def.plants(rng, n))
+    local plants = place_plants(rng, (opts.compact and def.compact_plants or def.plants)(rng, n))
     assert(plants ~= nil, "no room for the plants of " .. id)
-    if id == "fairy_ring" then
+    if plants[1] ~= nil and plants[1].prefab == "ring" then
         table.sort(plants, function(p, q) return math.atan2(p.b, p.a) < math.atan2(q.b, q.a) end)
         for i, p in ipairs(plants) do p.prefab = (i % 2 == 1) and "grass" or "sapling" end
     end
@@ -518,7 +528,7 @@ function Presets.Build(id, opts)
 
     for _, d in ipairs(decor) do add(d[1], d[2], d[3], { light = d.light or nil, decor = true }) end
 
-    if opts.twiggy and opts.twiggytree_active then
+    if opts.twiggy and opts.twiggytree_active and not opts.compact then
         -- The long-term twig source for whoever brings an axe.
         local count = randint(rng, 1, 2)
         local placed = 0
