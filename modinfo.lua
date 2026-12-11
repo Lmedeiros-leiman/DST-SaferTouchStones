@@ -8,6 +8,9 @@ The surroundings come from world generation, so only worlds created with the mod
 author = "Frytura"
 version = "0.1.0"
 
+icon_atlas = "modicon.xml"
+icon = "modicon.tex"
+
 api_version = 10
 dst_compatible = true
 dont_starve_compatible = false

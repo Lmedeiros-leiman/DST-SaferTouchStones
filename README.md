@@ -12,6 +12,7 @@ Only vanilla prefabs. The surroundings come from world generation, so only world
 | Test | `lua5.1 tests/run.lua` |
 | Build an upload | `tools/pack.sh`, upload `build/safer-touch-stones/`, then `tools/pack.sh --record test` (or `live`) |
 | Check uploads against Steam | `tools/status.sh` |
+| Rebuild the mod icon from the game's art | `tools/icon.py` (writes `modicon.tex`/`modicon.xml`; needs the game installed, Pillow and numpy) |
 
 ## Layout
 
