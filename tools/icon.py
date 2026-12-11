@@ -46,16 +46,16 @@ def ktex_decode(b):
 
 
 def ktex_encode(im):
-    """DXT5 KTEX with a full mip chain, the format the game's own mod icons use."""
+    """DXT5 KTEX with a full mip chain down to 1x1, like the game's own textures."""
     mips = []
     cur = im.convert("RGBA")
     while True:
         buf = io.BytesIO()
         cur.transpose(Image.FLIP_TOP_BOTTOM).save(buf, "DDS", pixel_format="DXT5")
         mips.append((cur.width, cur.height, buf.getvalue()[128:]))
-        if cur.width <= 4 or cur.height <= 4:
+        if cur.width == 1 and cur.height == 1:
             break
-        cur = cur.resize((cur.width // 2, cur.height // 2), Image.LANCZOS)
+        cur = cur.resize((max(1, cur.width // 2), max(1, cur.height // 2)), Image.LANCZOS)
     v = 0 | (2 << 4) | (1 << 9) | (len(mips) << 13) | (0xFFF << 20)
     out = b"KTEX" + struct.pack("<I", v)
     out += b"".join(struct.pack("<HHHI", w, h, 0, len(d)) for w, h, d in mips)
