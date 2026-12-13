@@ -2,7 +2,7 @@ name = "Safer Touch Stones"
 description = [[In the Caves, a player revived at a Touch Stone gets a fair start.
 
 - Charlie waits until you stand up: the darkness timer starts when the wake-up ends, not during it.
-- New Caves worlds: every Touch Stone grows a little nature around it, one light and enough grass and saplings for a few torches, themed after its biome.
+- New Caves worlds: every Touch Stone sits in a small scene themed after its biome, with a patch of turf, one light and enough grass and saplings for a few torches.
 
 The surroundings come from world generation, so only worlds created with the mod have them. The Charlie fix works on any world.]]
 author = "Frytura"

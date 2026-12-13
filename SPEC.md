@@ -3,9 +3,9 @@
 **What:** in the Caves, a player who revives at a Touch Stone gets a fair start. Two features:
 
 1. **Charlie waits for you to stand up.** Charlie's timer starts when the player regains control after the revive, plus 0.2 s, instead of during the wake-up animation.
-2. **Lucky surroundings.** Every Touch Stone generates with a little nature around it: one light source and enough grass tufts and saplings for a few torches, themed after the biome it landed in. Nothing glows that wouldn't glow anyway. It should read as luck, not as a mod.
+2. **Lucky surroundings.** Every Touch Stone generates as one small scene: a patch of turf that holds the stone, one light source, and enough grass tufts and saplings for a few torches, themed after the biome it landed in. Nothing glows that wouldn't glow anyway. It should read as a place that was always there, not as a mod.
 
-**Status:** built, not yet run in game (2026-12-10). Design settled in five rounds of questions and reviewed. Offline tests pass (`lua5.1 tests/run.lua`); the open questions at the end are the in-game and worldgen checks still to do.
+**Status:** built. The first version ran in game on 2026-12-13 and its surroundings read as a stone with a separate clump of plants dropped next to it; feature 2's layouts were reworked the same day (see "What the rework changed"). The rework generates worlds without errors but hasn't been looked at in game yet. Offline tests pass (`lua5.1 tests/run.lua`); the open questions at the end are the in-game and worldgen checks still to do.
 
 **Working name.** "Safer Touch Stones" is the working title.
 
@@ -28,14 +28,15 @@ Darkness is the target. Creatures near the stone can be waited out, and hunger i
 | Threat | Darkness. No help against creatures or hunger. |
 | Shards | Caves only. Surface stones stay vanilla. |
 | Repo | Its own repo. |
-| Light | One source per stone: one light shaft, two mushroom trees, or a cluster of 3 or 4 lightbulb plants with one small mushroom tree that keeps them lit. Near the stone, never on top of it. The light is there so the player can reach the plants and work in it, not to cover the revive spot. |
-| Torch plants | Grass tufts and saplings only, inside or at the edge of the light. Random amount per stone: 3 to 5 torches' worth, weighted 3 (40%), 4 (40%), 5 (20%); that is 6 to 10 tufts and as many saplings. A torch burns 75 s in vanilla (`TORCH_FUEL = night_time * 1.25`), so 3 torches cover two players revived together with a spare, and the cap at 5 keeps the patch from reading as a farm. |
+| Light | One source per stone: one light shaft, three mushroom trees, or 3 or 4 Light Flowers with one small mushroom tree that keeps them lit. Next to the stone, never on top of it: the revive spot itself stays dark. The light is there so the player can reach the plants and work in it. |
+| Torch plants | Grass tufts and saplings only. 3 torches' worth always grow inside or at the edge of the light; the rest grow by the stone, where a torch finds them. Random amount per stone: 3 to 5 torches' worth, weighted 3 (40%), 4 (40%), 5 (20%); that is 6 to 10 tufts and as many saplings. A torch burns 75 s in vanilla (`TORCH_FUEL = night_time * 1.25`), so 3 torches cover two players revived together with a spare, and the cap at 5 keeps the patch from reading as a farm. |
 | Existing worlds | New worlds only. On an existing world the surroundings feature does nothing, and the mod's description says so. The Charlie fix works on any world. |
 | Twigs in twiggy worlds | The loose twigs placed at generation are a one-time supply of t torches. Afterwards an unchopped twiggy tree drops a twig without an axe when it cycles back to short (`prefabs/evergreens.lua:217-234`, at most 2 loose twigs within 8 units), so the stone keeps a slow axe-free trickle. |
 | Dark nights | Accepted. Light shafts give no light at cave night; a ghost can wait for cave day before reviving. |
 | Weights | Presets lit at night (mushroom trees, bulbs) weigh 2, shaft presets weigh 1. |
 | Biome | The preset matches the biome (task) the stone landed in. |
-| Distance | The lit area's edge is 6 to 18 units from the stone (see Design). |
+| Distance | The light's near edge is 4.5 to 6 units from the stone for mushroom trees, 6 to 7.5 for light shafts, about 9 for the bulb bed's tree; never more than 18 (see Design). |
+| Ground | Each scene paints turf from the stone to the light, as vanilla's own sinkhole set pieces do. |
 | Pig heads | Kept, as in vanilla. |
 
 ## Facts from the game scripts
@@ -102,7 +103,7 @@ In a Caves level, the mod wraps `Level:ChooseSetPieces` (the global class `GLOBA
 
 **A preset never costs a stone.** If a preset layout fails to place, the mod places the vanilla `ResurrectionStone` layout in the same node instead. Set pieces reach placement through `obj_layout.Convert` (`map/graphnode.lua:268`), which calls the file-local `ReserveAndPlaceLayout`; neither reports failure except by a print (`map/object_layout.lua:484`). So the mod wraps `Convert` on the module table and checks the result, not the attempt: success means a `resurrectionstone` entity was added to the node's output. Counting calls isn't enough, because `Node:AddEntity` drops entities on non-land tiles after the call (`map/graphnode.lua:238-244`). On failure it calls `Convert` again with the next step of the fallback. Wrapping the exported `ReserveAndPlaceLayout` field would do nothing.
 
-**Tight spots get a compact version first.** Each preset also has a compact layout: light edge at 6 units (the floor), plants at the minimum of 3 torches, no decor. Presets with the big shaft keep the compact plants in one clump (radius 2.5) on the stone side of the beam, and the bulb presets use 3 single Light Flowers, whose smaller flare lets the cluster sit closer to the stone. A full preset reserves a 5×5 or 6×6 tile square (rarely 7×7), a compact one 5×5. The fallback order is full preset → compact preset, tried only when its square is smaller → vanilla stone. A stone in a narrow passage or near the map's edge keeps its light and plants when the compact square fits. `ReserveSpace` reserves the whole square or nothing (`map/object_layout.lua:416`), but single entities that land on non-land tiles are still dropped (`map/graphnode.lua:238-244`, `map/forest_map.lua:891-901`), so a placed preset can lose a plant or two at a cliff edge.
+**Tight spots get a compact version first.** Each preset also has a compact layout: light edge at its floor, 3 torches' worth of plants, all in the light, and no decor. The meadows swap the big shaft for the small one (`cavelight_small`), and the blue and red shrines drop their third tree. A full meadow reserves a 6×6 tile square (7×7 in about one world in six), a full shrine or bulb bed 5×5 (sometimes 6×6); compact layouts need 4×4 or 5×5. The fallback order is full preset → compact preset, tried only when its square is smaller → vanilla stone. `ReserveSpace` reserves the whole square or nothing (`map/object_layout.lua:416`), but single entities that land on non-land tiles are still dropped (`map/graphnode.lua:238-244`, `map/forest_map.lua:891-901`), so a placed preset can lose a plant or two at a cliff edge.
 
 **World settings win.** A preset leaves the biome lists before the pick if its light is set low: mushroom trees or light flowers at rare, uncommon or never, or sinkhole lights at never. A list left empty falls back to the "any other task" list, then to the vanilla stone; rocky and bat-cave tasks skip the shaft in that fallback and go straight to the vanilla stone. Grass and sapling settings below default trim plants as vanilla does, even under 3 torches.
 
@@ -113,53 +114,61 @@ In a Caves level, the mod wraps `Level:ChooseSetPieces` (the global class `GLOBA
 
 Every preset has:
 
-- one light source, placed by the distance rule below, and
-- enough grass tufts and saplings for t torches (t = 3 to 5), placed so the player can pick them while standing in the light.
+- one light source, placed by the distance rule below,
+- 3 torches' worth of grass tufts and saplings (6 of each) placed so the player can pick them while standing in the light,
+- for a roll of 4 or 5 torches, the extra plants by the stone, and
+- a turf patch under the stone, the light and everything between.
 
-**Distance rule.** Floor: no light in the preset reaches within 6 units of the stone, counting every light at its largest radius. A double or triple bulb flares to 1.33 × 4.5 = 6 units for a moment when it turns on (`flower_cave.lua:65-80`), so bulb presets keep their tree's centre at least 13 units out. Ceiling: the edge of the preset's night-proof light (the nearer mushroom tree; the shaft for shaft presets) is at most 18 units from the stone. Full presets roll that edge between 6 and 10 units, compact ones put it at 6: closer is safer and keeps the reserved square small.
+**Distance rule.** Each light has a floor: at its largest radius it never reaches closer to the stone than that. The floor is 4.5 units for mushroom trees and 6 for light shafts and Light Flowers. A mushroom tree's light is small (radius 1 to 1.5), so at 4.5 the trees stand at the corner of the stone's wood floor (the corner is 5.7 units from the stone) and the stone is still dark. A shaft (radius 5) or a bulb can't come that close without lighting the pig heads. The flowers of the bulb bed are single Light Flowers on the tree's far side; a single flower flares to 1.33 × 3 = 4 units when it turns on (`flower_cave.lua:65-80`), which puts the tree about 10 units out. Ceiling: the edge of the preset's night-proof light (the nearest mushroom tree; the shaft for shaft presets) is at most 18 units from the stone. Full presets roll that edge between the floor and 6 units (shrines) or 7.5 units (meadows); compact ones put it at the floor.
 
-**Why 6 to 18 units.** With feature 1, the player has 0.2 s plus the 5 to 10 s roll once they can move: 5.2 s at worst, 7.7 s on average. Take 2 s to see the light and react. The worst roll leaves 3.2 s of running, 19 units at `WILSON_RUN_SPEED = 6`, so 18 units reach the light on every roll, with 0.2 s to spare if the lit edge matches the nominal radius. An average roll leaves 2.7 s to spare. 6 units is the floor so the light never sits on top of the stone, just outside the pig heads.
+**Why the ceiling is 18 units.** With feature 1, the player has 0.2 s plus the 5 to 10 s roll once they can move: 5.2 s at worst, 7.7 s on average. Take 2 s to see the light and react. The worst roll leaves 3.2 s of running, 19 units at `WILSON_RUN_SPEED = 6`, so 18 units reach the light on every roll. Every preset now sits well inside that: the furthest light edge is about 9 units out.
 
-The worst-case guarantee assumes open ground. Spider web slows a player to 60% (`player_common_extensions.lua:22-29`); 5 units of web on the way costs about 1.3 s and breaks the worst roll. The layout's reserved square keeps room spawns out of the lane [INFERENCE, check in a test world], but a spider den placed nearby later can spread web into it. The average roll still makes it.
+The worst-case guarantee assumes open ground. Spider web slows a player to 60% (`player_common_extensions.lua:22-29`). The layout's reserved square keeps room spawns out of the lane [INFERENCE, check in a test world], but a spider den placed nearby later can spread web into it.
 
-Without feature 1 (server option off), the same layouts still work for most rolls: 18 units needs 3 s of running plus 2 s to react, 5 s of control, which an average roll gives (7.5 s minus 2.5 s of wake-up).
+### What makes it one scene
+
+The first version put the light 6 to 10 units out, every plant in a tight disc inside it, and nothing else: in game that is a stone, bare cave floor, and a clump. The rework follows these rules.
+
+- **Turf ties it together.** The layout paints a blob of turf from the stone to the light, wider at the light, with a ragged edge (each 4-unit tile is in or out by its distance to the blob's edge, plus up to 1 unit of noise). Every tile under a lit plant or a light is painted. Meadows paint surface turf under the shaft with a rim of cave grass, the same tiles as vanilla's `GrassySinkhole` and `EvergreenSinkhole` set pieces (`map/static_layouts/grasssinkhole.lua`, `evergreensinkhole.lua`). Shrines paint the fungus turf of their trees. The stone's 2×2 wood floor stays on top. Painting costs no room: the reservation is the size of the ground matrix either way (`map/object_layout.lua:349-351`), and a 0 in the matrix leaves the tile alone (`:371,399-401`).
+- **The light starts where the wood floor ends.** See the distance rule.
+- **The lit plants are spread out.** A meadow spreads its 12 lit plants over the shaft's whole circle (radius 4.5, about 64 square units) instead of a 34-unit clump. Shrine plants grow around the trunks, inside each tree's light plus the edge band.
+- **Something grows by the stone.** The verge is a band 6 to 8 units from the stone, within 60° of the bearing to the light, off the lane. The extra plants of a 4 or 5 torch roll grow there, and so does the preset's dressing (ferns, reeds). They are unlit and don't count toward the guarantee; a player with a torch finds them.
+- **Decor frames the far side** and follows the biome (see the presets).
 
 ### Shared layout rules
 
-- **Bearing.** The light's centre sits on a diagonal from the stone, so the run to it never crosses a pig head. Paired trees stand side by side, perpendicular to the lane.
-- **Picking at the edge is safe.** Entering light stops Charlie; leaving it starts a fresh 5 to 10 s timer. Grass and saplings take a 1 s long action to pick (`SGwilson.lua`, `dolongaction`). A plant up to about 0.8 units past the light's edge is still a safe pick. Plants further out are invisible in the dark and don't count.
-- **Spacing.** Plants at least 0.75 apart, placed at random (Poisson-disc style, retrying until every plant fits), never on a lattice, so no shape looks drawn. 5 torches' worth (20 plants) needs about 11.25 square units; every plant area below has about 20 or more (checked by random placement with 24 plants, so there is margin). Bulbs are exempt from the plant spacing.
+- **Bearing.** The light's centre sits on a diagonal from the stone, so the run to it never crosses a pig head. A shrine's first two trees stand either side of the lane.
+- **Picking at the edge is safe.** Entering light stops Charlie; leaving it starts a fresh 5 to 10 s timer. Grass and saplings take a 1 s long action to pick (`SGwilson.lua`, `dolongaction`). A plant up to about 0.8 units past the light's edge is still a safe pick.
+- **Spacing.** Plants at least 0.75 apart, placed at random (Poisson-disc style, retrying until every plant fits), never on a lattice. Bulbs are exempt from the plant spacing.
 - **Placed grass is safe.** Only transplanted grass can turn into grass gekkos (`prefabs/grass.lua:163-176`).
-- **Decor never sits in the lane** between the stone and the light, or inside a plant area. Rocks and stalagmites have a collision radius of 1, so they keep 1 unit clear of every plant area.
+- **The lane stays empty.** Nothing is placed in the 3-unit-wide lane between the stone and the light's centre. Rocks and stalagmites have a collision radius of 1, so they keep 1 unit clear of every plant.
+- **Decor is optional.** Each decor piece looks for a free spot; if there is none it is left out. Plants and lights are never left out.
 - **Decor follows the world's swaps.** `twiggytree` is placed only if `PrefabSwaps.IsPrefabInactive("twiggytree")` is false; otherwise the preset uses `evergreen`.
 
 ### Presets
 
-t = torches rolled (3 to 5); every preset places 2t grass tufts and 2t saplings.
+Three templates, each with biome variants. t = torches rolled (3 to 5); every preset places 2t grass tufts and 2t saplings, 6 of each in the light.
 
-| # | Name | Light | Plants | Decor | Lit at cave night | Weight |
-|---|---|---|---|---|---|---|
-| 1 | Sunbeam Patch | `cavelight` (r 5) | One mixed clump, radius 3, on the stone side of the beam | 0 to 2 `cave_fern` at the far rim | no (full moon yes) | 1 |
-| 2 | Twin Lanterns | 2 `mushtree_tall` (r 1.5), 2.4 apart | Ring around each trunk, overflow in an arc on the far side | none | yes | 2 |
-| 3 | Red Grotto | 2 `mushtree_medium` (r 1.25), 2.2 apart | Anywhere in the pair's lit area plus its 0.8 band (about 21 square units) | 2 stalagmites behind the trees, 1 unit clear of the plants: `stalagmite` / `_med` in red forest, mixed fungus and SpillagmiteCaverns, `stalagmite_tall` / `_med` in RockyLand, BigBatCave and BatCloister | yes | 2 |
-| 4 | Bone Hollow | 2 `mushtree_tall`, 2.6 apart | Grass around one tree, saplings around the other | 1 to 2 `houndbone` by the far tree | yes | 2 |
-| 5 | Green Hollow | 3 `mushtree_small` (r 1) in a loose triangle, about 2.0 apart | Around the three trees | 3 to 5 `cave_fern` on the far side | yes | 2 |
-| 6 | Sinkhole Meadow | `cavelight_small` (r 2.5) | Scattered within 3.3 of the beam's centre | 1 `twiggytree` or `evergreen` on the far side; 2 to 4 `cave_fern` (no ferns in swamp) | no (full moon yes) | 1 |
-| 7 | Warren Verge | `cavelight_small` | Two mixed clumps either side of the lane, within 3.3 of the beam's centre | An arc of `cave_fern` on the far side, outside the plant area | no (full moon yes) | 1 |
-| 8 | Lit Path | `cavelight` | Two loose lines about 1 unit apart along the stone bearing, grass in one, saplings in the other, starting at the beam's near edge and spread with jitter over up to about 10 units of the beam's chord | none | no (full moon yes) | 1 |
-| 9 | Two Banks | `cavelight_small` | Grass on one side of the beam, saplings on the other, clear lane between, within 3.3 of the centre | none | no (full moon yes) | 1 |
-| 10 | Fairy Ring | `cavelight` | A ring band 3.0 to 4.0 from the beam's centre, alternating, with radial and angular jitter | 1 `cave_fern` in the middle | no (full moon yes) | 1 |
-| 11 | Swamp Edge | `cavelight_small` | Clump within 3.3 of the beam's centre | 2 to 3 `reeds` and 1 `marsh_tree` outside the light | no (full moon yes) | 1 |
-| 12 | Stone Clearing | `cavelight_small` | Clump within 3.3 of the beam's centre | A horseshoe of 3 to 5 rocks 4.3 to 5 from the beam's centre on the far side, open toward the stone: `rock_flintless` and `stalagmite_tall_low` | no (full moon yes) | 1 |
-| 13 | Bulb Bed | 3 to 4 `flower_cave` / `_double` / `_triple` around 1 `mushtree_small` | 2 torches' worth within 1.8 of the tree, the rest within the bulbs' light (2.5 of the cluster) | none | the tree, yes | 2 |
-| 14 | Mud Glowbed | 4 `flower_cave` / `_double` around 1 `mushtree_small` | 2 torches' worth within 1.8 of the tree, the rest within 2.5 of the cluster | 3 `cave_fern`; 1 `stalagmite_tall_low` on the far side, at least 3.5 from the tree | the tree, yes | 2 |
-| 15 | Fumarole Oasis | `cavelight` (r 5); light edge 6 to 12 units from the stone (tighter ceiling, see Fumarole) | One mixed clump, radius 3, on the stone side of the beam | 4 to 6 `cave_fern_withered`; 1 to 2 `flower_cave_withered` inside the beam within 3 of its centre, so the beam lights them by day. Once lit a withered flower glows about 20 s (r 2, peak 2.66) and recharges about 200 s (`flower_cave.lua:471-486`, `TUNING.FLOWER_CAVE_WITHERED_*`); the floor counts its peak radius | no (full moon yes) | 1 |
+| Template | Preset | Light | Turf (core, rim) | Dressing by the stone | Far-side decor | Lit at cave night | Weight |
+|---|---|---|---|---|---|---|---|
+| Meadow | `meadow` | `cavelight` (r 5) | Savanna, cave grass | 2 to 4 `cave_fern` | 1 `evergreen` or `twiggytree` at the beam's far rim, 2 to 4 `cave_fern` | no (full moon yes) | 1 |
+| | `meadow_forest` | `cavelight` | Forest | 2 to 4 `cave_fern` | 2 to 3 `evergreen` or `twiggytree` around the beam's far half | no (full moon yes) | 1 |
+| | `meadow_swamp` | `cavelight` | Savanna, cave grass | 2 to 3 `reeds` | 2 to 3 `reeds`, 1 `marsh_tree` just outside the light | no (full moon yes) | 1 |
+| | `fumarole_oasis` | `cavelight`; ceiling 12 (see Fumarole) | Cave grass | 2 to 4 `cave_fern_withered` | 3 to 5 `cave_fern_withered` around the rim; 1 to 2 `flower_cave_withered` in the beam's far half, within 3 of its centre | no (full moon yes) | 1 |
+| Shrine | `shrine_blue`, `shrine_blue_glade` | 3 `mushtree_tall` (r 1.5): two 2.5 apart either side of the lane, one behind | Blue fungus; glade: cave grass | 2 to 4 `cave_fern` | 1 to 2 `houndbone` | yes | 2 |
+| | `shrine_red`, `shrine_red_glade`, `shrine_red_rocky` | 3 `mushtree_medium` (r 1.25), 2.2 apart | Red fungus; glade: cave grass | 2 to 4 `cave_fern` | 2 stalagmites behind the trees (`stalagmite` / `_med`; rocky: `stalagmite_tall` / `_tall_med`) | yes | 2 |
+| | `shrine_green`, `shrine_green_glade` | 3 `mushtree_small` (r 1) in a triangle | Green fungus; glade: cave grass | 2 to 4 `cave_fern` | 2 to 4 `cave_fern` | yes | 2 |
+| Bulb bed | `bulb_bed` | 1 `mushtree_small` with 3 to 4 `flower_cave` on its far side | Green fungus | 2 to 4 `cave_fern` | 3 `cave_fern`, 1 `stalagmite_tall_low` | the tree, yes | 2 |
 
-All prefabs exist in the game scripts and grow in some cave room (`map/rooms/cave/*.lua`). Two exceptions: `mushtree_small` doesn't grow in mud rooms, and the bulb presets need it there to stay lit; and Fumarole Oasis puts a light shaft, grass and saplings in the fumarole, where none grow. Loose twigs in twiggy worlds are the one ground item the mod places, because vanilla does the same in those worlds.
+A "glade" shrine is for the forest that already has the trees' own turf: there the fungus turf wouldn't show, so the patch is cave grass.
 
-Stone Clearing (12) is in no biome list: rocky tasks have bat caves, and the bat rule keeps shafts out of them. It rolls only with biome matching off.
+A withered Light Flower, once lit, glows about 20 s (r 2, peak 2.66) and recharges about 200 s (`flower_cave.lua:471-486`, `TUNING.FLOWER_CAVE_WITHERED_*`); it sits past the beam's centre, at least 11 units from the stone.
 
-**Bulb presets.** Every bulb sits inside the tree's light radius (1), so each one turns on when placed and again after every recharge. Each bulb rolls its own on and recharge times (about 100 s on, about 115 s recharging, `flower_cave.lua:135-138,160-172`), so they start in step and drift apart. At worst the whole cluster is dark at once and only the tree's circle is lit. That is why 2 torches' worth of plants sit within 1.8 of the tree (radius 1 plus the 0.8 edge band; about 10 square units, room for 8 plants). Whether a trunk-adjacent bulb really reads as "in light" needs an in-game check.
+All prefabs exist in the game scripts and grow in some cave room (`map/rooms/cave/*.lua`). Two exceptions: `mushtree_small` doesn't grow in mud rooms, and the bulb bed needs it there to stay lit; and the Fumarole Oasis puts a light shaft, grass and saplings in the fumarole, where none grow. Loose twigs in twiggy worlds are the one ground item the mod places, because vanilla does the same in those worlds.
+
+**Bulb bed.** Every bulb sits inside the tree's light radius (1), so each one turns on when placed and again after every recharge. Each bulb rolls its own on and recharge times (about 100 s on, about 115 s recharging, `flower_cave.lua:135-138,160-172`), so they start in step and drift apart. At worst every bulb is dark at once and only the tree's circle is lit. That is why 2 torches' worth of plants sit within 1.8 of the tree (radius 1 plus the 0.8 edge band). Whether a trunk-adjacent bulb really reads as "in light" needs an in-game check.
+
+**What the rework dropped.** The first version had 15 presets; a world has 2 Caves stones by default, and all 15 shared one outline. Gone: the small-shaft presets as full layouts (a 2.5-unit beam can only hold a dense clump; it survives as the meadows' compact form), the drawn shapes (Lit Path, Two Banks, Fairy Ring), Stone Clearing, and double and triple Light Flowers (their 6-unit flare pushed the bulb bed 13 units out).
 
 ### Biome lists
 
@@ -167,20 +176,23 @@ The stone's task (`map/tasksets/caves.lua:91-93`) picks the list. Background til
 
 | Biome | Tasks | Presets |
 |---|---|---|
-| Mud | MudWorld, MudCave, MudLights, MudPit | 14 Mud Glowbed, 13 Bulb Bed |
-| Red forest | RedForest | 3 Red Grotto |
-| Green forest | GreenForest | 5 Green Hollow, 13 Bulb Bed, 6 Sinkhole Meadow |
-| Blue forest | BlueForest | 4 Bone Hollow, 2 Twin Lanterns |
-| Mixed fungus | FungalNoiseForest, FungalNoiseMeadow | 2 Twin Lanterns, 3 Red Grotto, 4 Bone Hollow, 5 Green Hollow |
-| Sinkhole | UndergroundForest, PleasantSinkhole | 6 Sinkhole Meadow, 1 Sunbeam Patch, 8 Lit Path, 10 Fairy Ring, 9 Two Banks |
-| Spider sinkhole | SpiderLand | 2 Twin Lanterns, 9 Two Banks |
-| Swamp | SwampySinkhole, CaveSwamp | 11 Swamp Edge, 6 Sinkhole Meadow |
-| Rabbit | RabbitTown, RabbitCity, RabbitSpiderWar | 7 Warren Verge, 9 Two Banks |
-| Rocky and bat caves | RockyLand, SpillagmiteCaverns, BigBatCave, BatCloister | 3 Red Grotto, 2 Twin Lanterns |
-| Fumarole | CentipedeCaveTask | 15 Fumarole Oasis, in a node the mod picks (see Fumarole) |
-| Any other task (mods, future updates) | | 2 Twin Lanterns, 1 Sunbeam Patch |
+| Mud | MudWorld, MudCave, MudLights, MudPit | `bulb_bed`, `shrine_green` |
+| Red forest | RedForest | `shrine_red_glade` |
+| Green forest | GreenForest | `shrine_green_glade`, `meadow` |
+| Blue forest | BlueForest | `shrine_blue_glade` |
+| Mixed fungus | FungalNoiseForest, FungalNoiseMeadow | `shrine_blue`, `shrine_red`, `shrine_green` |
+| Sinkhole | UndergroundForest, PleasantSinkhole | `meadow`, `meadow_forest` |
+| Spider sinkhole | SpiderLand | `shrine_blue`, `meadow` |
+| Swamp | SwampySinkhole, CaveSwamp | `meadow_swamp` |
+| Rabbit | RabbitTown, RabbitCity, RabbitSpiderWar | `meadow`, `meadow_forest` |
+| Spillagmite | SpillagmiteCaverns | `shrine_red`, `shrine_blue` |
+| Rocky and bat caves | RockyLand, BigBatCave, BatCloister | `shrine_red_rocky`, `shrine_blue` |
+| Fumarole | CentipedeCaveTask | `fumarole_oasis`, in a node the mod picks (see Fumarole) |
+| Any other task (mods, future updates) | | `shrine_blue`, `meadow` |
 
-Rocky and bat-cave tasks get no light shaft: bats from the nearby bat caves would roost in it and come out at cave day, the only time a shaft is lit (`map/rooms/cave/bats.lua`, `map/tasks/caves.lua`). SpiderLand has a bat room (SpidersAndBats), so it gets a night-lit preset too. Red forest has no light shafts in vanilla, so it draws only Red Grotto; its variety comes from the plant roll and placement. Sinkhole, swamp and rabbit stones have no night-lit preset; that follows the decision on dark nights. Any shaft can still draw bats from within 40 units, as in vanilla.
+With biome matching off, a stone draws from `meadow`, `meadow_forest`, `meadow_swamp`, `shrine_blue`, `shrine_red`, `shrine_green` and `bulb_bed`.
+
+Rocky and bat-cave tasks get no light shaft: bats from the nearby bat caves would roost in it and come out at cave day, the only time a shaft is lit (`map/rooms/cave/bats.lua`, `map/tasks/caves.lua`). SpiderLand has a bat room (SpidersAndBats), so it gets a night-lit preset too. Red and blue forest have no light shafts in vanilla, so each draws only its own shrine; the variety comes from the plant roll and placement. Sinkhole, swamp and rabbit stones have no night-lit preset; that follows the decision on dark nights. Any shaft can still draw bats from within 40 units, as in vanilla.
 
 **Fumarole.** The fumarole is a single task, so it holds at most one stone, as in vanilla. Vanilla picks the stone's node at random and can put it in the CentipedeNest room, which holds the shadow centipede's spawner (`map/rooms/cave/vents.lua:103-108`). For the Fumarole Oasis the mod picks the node instead; any other stone that ends up in the fumarole (biome matching off, or the oasis's light turned off) keeps vanilla's choice. It wraps `Story:InsertAdditionalSetPieces`:
 
@@ -189,7 +201,7 @@ Rocky and bat-cave tasks get no light shaft: bats from the nearby bat caves woul
 - **No mutation.** The task graph shares the level task's `set_pieces` table, and a failed generation retries with the same tasks without rerunning `ChooseSetPieces` (`storygen.lua:1285`, `network.lua:46`, `worldgen_main.lua:404-422`). So the wrap never edits that list: for the original call it swaps in a copy without the oasis entry and restores the original afterwards.
 - **Node choice.** After the original runs, the wrap places the oasis itself (`countstaticlayouts`) in the first non-entrance node from this order: a background filler node (`data.type == NODE_TYPE.Background`, named `"background"`), then a node whose `data.name` is VentsRoom, RockTreeRoom or VentsRoom_exit, then any node vanilla would accept. The stone always lands somewhere, and in the nest only when nothing else exists. `restrict_to` isn't usable for this (see facts).
 
-The oasis's light edge is 6 to 12 units from the stone, not 18. With a shadow rift active, vent rocks seed miasma that spreads up to 12 units from a vent (`prefabs/cave_vents.lua:179-229`, `components/miasmamanager.lua:243-277`) and slows the player to 40%, so each unit of miasma costs about 0.25 s more. 12 units leaves 1.2 s of margin on the worst roll, enough for about 4 units of miasma on the way. Vent mites can still spawn near players, as in vanilla. No bats live in vent rooms, but a bat within 40 units in a neighbouring task can still use the shaft.
+The oasis's ceiling is 12 units, not 18 (its light edge rolls 6 to 7.5 like every meadow). With a shadow rift active, vent rocks seed miasma that spreads up to 12 units from a vent (`prefabs/cave_vents.lua:179-229`, `components/miasmamanager.lua:243-277`) and slows the player to 40%, so each unit of miasma costs about 0.25 s more. 12 units would leave 1.2 s of margin on the worst roll, enough for about 4 units of miasma on the way; at 7.5 units the margin is about 2 s. Vent mites can still spawn near players, as in vanilla. No bats live in vent rooms, but a bat within 40 units in a neighbouring task can still use the shaft.
 
 **Rejected for this mod:** `fireflies`, `wormlight_plant` (a second light source that glows on its own); `lightflier_flower`, `cavelightmoon`, `mushtree_moon` (lunar only); `marsh_bush` (thorns hurt at 50 health); berry bushes, carrots, cave bananas, lichen, mushroom caps (free food; a raw red cap also costs 20 health); anything that spawns creatures (rabbit houses, spider holes and dens, slurtle holes, bat caves, tentacles, ponds); `fissure` (shadow creatures); `flint`, `rocks`, `goldnugget`, `boneshard` (ground items, flint is a tool shortcut). Light Flowers drop a `lightbulb` when picked; that's vanilla behaviour of the plant and stays.
 
@@ -208,6 +220,8 @@ None.
 
 ## Open questions
 
-1. Footprint. A full preset needs a 5×5 to 7×7 tile square, a compact one 5×5, against the vanilla piece's 2×2. Generate test worlds and count how often each step of the fallback runs. Also check whether the reserved square looks bare, and whether `ReserveSpace` (engine code, not in the scripts) can reserve tiles that are cave wall or void; if it can, plants could land off the walkable ground. Two seeds to look for: one where the reservation succeeds but the stone lands off land (do leftover entities or reserved tiles crowd out the retry?), and one where the stone is added but a later terrain pass removes it (does the success check fire too early?).
+1. Footprint. A full preset needs a 5×5 to 7×7 tile square, a compact one 4×4 or 5×5, against the vanilla piece's 2×2. Generate test worlds and count how often each step of the fallback runs. Also check whether the reserved square looks bare, and whether `ReserveSpace` (engine code, not in the scripts) can reserve tiles that are cave wall or void; if it can, plants could land off the walkable ground. Two seeds to look for: one where the reservation succeeds but the stone lands off land (do leftover entities or reserved tiles crowd out the retry?), and one where the stone is added but a later terrain pass removes it (does the success check fire too early?).
 2. In-game checks before release: wake-up animation length, the real lit radius of each light (the light threshold is .075 and falloff .3 to .6, so the lit circle is likely below nominal), and that a `mushtree_small` keeps its bulbs lit.
 3. Fumarole Oasis looks. It is the one preset whose grass and saplings don't grow in its biome (vent rooms hold vent rocks, rock trees, withered ferns and withered Light Flowers, `map/rooms/cave/vents.lua`). The withered rim is there to make it read as a pocket that survived. Check in a test world whether it looks natural enough.
+4. The reworked scenes haven't been seen in game. Check that each reads as one place: that the turf patch looks grown and not like a painted square (tiles are 4 units, so the blob is coarse), that fungus turf under a shrine suits rocky and mud caves, and that the trees at the wood floor's corner leave the stone itself dark.
+5. Creatures in the scene. The first test world had 2 tentacles 12 and 14 units from a swamp stone. A tentacle reaches 4 units (`tuning.lua`, `TENTACLE_ATTACK_DIST`), so it matters only next to the lane or the plants. Whether room spawns can land inside the reserved square is the same unknown as in question 1. The "no help against creatures" decision stands until that is checked.

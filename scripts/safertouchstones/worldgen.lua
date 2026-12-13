@@ -1,7 +1,7 @@
 -- Feature 2 hooks into world generation. Everything the game provides comes in
 -- through `env`, so tests can drive the same code with stubs:
 --   env.NODE_TYPE, env.LAYOUT_STATIC, env.IsImpassableTile(tile),
---   env.IsPrefabInactive(prefab), env.rng, env.print
+--   env.IsPrefabInactive(prefab), env.Tile(name), env.rng, env.print
 
 local Presets = require("safertouchstones/presets")
 local Biomes = require("safertouchstones/biomes")
@@ -44,9 +44,23 @@ local function shift(lo, hi, f)
     return c
 end
 
+Worldgen.RIM = 2.5 -- world units of rim turf around the core turf
+
+-- The index of a tile in the vanilla layout's ground_types, by tile name.
+local function turf_index(vanilla, env, name)
+    local tile = name ~= nil and env.Tile ~= nil and env.Tile(name) or nil
+    if tile == nil then return nil end
+    for i, t in ipairs(vanilla.ground_types) do
+        if t == tile then return i end
+    end
+    return nil
+end
+
 -- One layout table for ReserveAndPlaceLayout. `vanilla` is the vanilla
 -- ResurrectionStone layout: its 2x2 ground patch goes under the stone, and the
--- ground matrix covers the whole preset so the reservation does too.
+-- ground matrix covers the whole preset so the reservation does too. The
+-- preset's turf is painted inside that same square: a blob from the stone to
+-- the light with a ragged edge, and every tile a lit plant or a light stands on.
 --
 -- An item at layout x lands on ground column N/2 + 0.5 + x. The stone keeps a
 -- tile corner (as in vanilla, N = 2) when N/2 + its x is a whole number, so for
@@ -81,6 +95,31 @@ function Worldgen.BuildLayout(name, id, opts, vanilla, env)
         ground[r] = {}
         for c = 1, N do ground[r][c] = 0 end
     end
+
+    local core = turf_index(vanilla, env, built.turf and built.turf[1])
+    local rim = turf_index(vanilla, env, built.turf and built.turf[2])
+    if core ~= nil then
+        local rng = opts.rng or env.rng
+        for r = 1, N do
+            for c = 1, N do
+                -- The tile's centre, in world units from the stone, with a
+                -- little noise so the blob's edge isn't a ruled line.
+                local x, z = (c - N / 2 - 0.5 + cx) * 4, (r - N / 2 - 0.5 + cy) * 4
+                local d = built.Cover(x, z) + (rng() * 2 - 1)
+                if d <= 0 then
+                    ground[r][c] = core
+                elseif rim ~= nil and d <= Worldgen.RIM then
+                    ground[r][c] = rim
+                end
+            end
+        end
+        for _, it in ipairs(built.items) do
+            if it.lit or it.anchor then
+                ground[math.floor(N / 2 + 1 + it.ty - cy)][math.floor(N / 2 + 1 + it.tx - cx)] = core
+            end
+        end
+    end
+
     -- The stone sits at -cx: its 2x2 patch spans columns N/2 - cx and N/2 + 1 - cx.
     local vg = vanilla.ground
     for r = 1, #vg do

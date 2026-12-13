@@ -5,46 +5,45 @@ local Biomes = {}
 -- kind: what light the preset relies on. Mushroom trees and bulbs (kept lit by
 -- a mushroom tree) are lit at cave night and weigh 2; shafts weigh 1.
 Biomes.KIND = {
-    sunbeam_patch = "shaft", sinkhole_meadow = "shaft", sinkhole_meadow_swamp = "shaft",
-    warren_verge = "shaft", lit_path = "shaft", two_banks = "shaft", fairy_ring = "shaft",
-    swamp_edge = "shaft", stone_clearing = "shaft", fumarole_oasis = "shaft",
-    twin_lanterns = "trees", red_grotto = "trees", red_grotto_tall = "trees",
-    bone_hollow = "trees", green_hollow = "trees",
-    bulb_bed = "bulbs", mud_glowbed = "bulbs",
+    meadow = "shaft", meadow_forest = "shaft", meadow_swamp = "shaft", fumarole_oasis = "shaft",
+    shrine_blue = "trees", shrine_blue_glade = "trees",
+    shrine_red = "trees", shrine_red_glade = "trees", shrine_red_rocky = "trees",
+    shrine_green = "trees", shrine_green_glade = "trees",
+    bulb_bed = "bulbs",
 }
 
-local MUD = { "mud_glowbed", "bulb_bed" }
-local MIXED_FUNGUS = { "twin_lanterns", "red_grotto", "bone_hollow", "green_hollow" }
-local SINKHOLE = { "sinkhole_meadow", "sunbeam_patch", "lit_path", "fairy_ring", "two_banks" }
-local SWAMP = { "swamp_edge", "sinkhole_meadow_swamp" }
-local RABBIT = { "warren_verge", "two_banks" }
+-- A shrine paints the fungus turf of its trees. In the forest that already has
+-- that turf, the "glade" variant paints cave grass, so the patch still shows.
+local MUD = { "bulb_bed", "shrine_green" }
+local MIXED_FUNGUS = { "shrine_blue", "shrine_red", "shrine_green" }
+local SINKHOLE = { "meadow", "meadow_forest" }
+local SWAMP = { "meadow_swamp" }
 -- Rocky and bat-cave tasks: bats roost in light shafts, so no shaft here.
-local BATS = { "red_grotto_tall", "twin_lanterns" }
+local BATS = { "shrine_red_rocky", "shrine_blue" }
 
 Biomes.TASKS = {
     MudWorld = MUD, MudCave = MUD, MudLights = MUD, MudPit = MUD,
-    RedForest = { "red_grotto" },
-    GreenForest = { "green_hollow", "bulb_bed", "sinkhole_meadow" },
-    BlueForest = { "bone_hollow", "twin_lanterns" },
+    RedForest = { "shrine_red_glade" },
+    GreenForest = { "shrine_green_glade", "meadow" },
+    BlueForest = { "shrine_blue_glade" },
     FungalNoiseForest = MIXED_FUNGUS, FungalNoiseMeadow = MIXED_FUNGUS,
     UndergroundForest = SINKHOLE, PleasantSinkhole = SINKHOLE,
-    SpiderLand = { "twin_lanterns", "two_banks" },
+    SpiderLand = { "shrine_blue", "meadow" },
     SwampySinkhole = SWAMP, CaveSwamp = SWAMP,
-    RabbitTown = RABBIT, RabbitCity = RABBIT, RabbitSpiderWar = RABBIT,
-    SpillagmiteCaverns = { "red_grotto", "twin_lanterns" },
+    RabbitTown = SINKHOLE, RabbitCity = SINKHOLE, RabbitSpiderWar = SINKHOLE,
+    SpillagmiteCaverns = { "shrine_red", "shrine_blue" },
     RockyLand = BATS, BigBatCave = BATS, BatCloister = BATS,
     CentipedeCaveTask = { "fumarole_oasis" },
 }
 Biomes.NO_SHAFT = {
     SpillagmiteCaverns = true, RockyLand = true, BigBatCave = true, BatCloister = true,
 }
-Biomes.FALLBACK = { "twin_lanterns", "sunbeam_patch" }
+Biomes.FALLBACK = { "shrine_blue", "meadow" }
 
 -- With biome matching off: every preset that isn't a biome variant.
 Biomes.ANY = {
-    "sunbeam_patch", "twin_lanterns", "red_grotto", "bone_hollow", "green_hollow",
-    "sinkhole_meadow", "warren_verge", "lit_path", "two_banks", "fairy_ring",
-    "swamp_edge", "stone_clearing", "bulb_bed", "mud_glowbed",
+    "meadow", "meadow_forest", "meadow_swamp",
+    "shrine_blue", "shrine_red", "shrine_green", "bulb_bed",
 }
 
 local LOW = { never = true, rare = true, uncommon = true }
