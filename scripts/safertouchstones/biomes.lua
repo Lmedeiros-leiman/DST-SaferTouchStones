@@ -6,6 +6,7 @@ local Biomes = {}
 -- a mushroom tree) are lit at cave night and weigh 2; shafts weigh 1.
 Biomes.KIND = {
     meadow = "shaft", meadow_forest = "shaft", meadow_swamp = "shaft", fumarole_oasis = "shaft",
+    meadow_village = "shaft",
     shrine_blue = "trees", shrine_blue_glade = "trees",
     shrine_red = "trees", shrine_red_glade = "trees", shrine_red_rocky = "trees",
     shrine_green = "trees", shrine_green_glade = "trees",
@@ -18,6 +19,8 @@ local MUD = { "bulb_bed", "shrine_green" }
 local MIXED_FUNGUS = { "shrine_blue", "shrine_red", "shrine_green" }
 local SINKHOLE = { "meadow", "meadow_forest" }
 local SWAMP = { "meadow_swamp" }
+-- The village has a rabbit hutch, so it goes only where hutches already are.
+local RABBIT = { "meadow_village", "meadow" }
 -- Rocky and bat-cave tasks: bats roost in light shafts, so no shaft here.
 local BATS = { "shrine_red_rocky", "shrine_blue" }
 
@@ -30,7 +33,8 @@ Biomes.TASKS = {
     UndergroundForest = SINKHOLE, PleasantSinkhole = SINKHOLE,
     SpiderLand = { "shrine_blue", "meadow" },
     SwampySinkhole = SWAMP, CaveSwamp = SWAMP,
-    RabbitTown = SINKHOLE, RabbitCity = SINKHOLE, RabbitSpiderWar = SINKHOLE,
+    RabbitTown = RABBIT, RabbitCity = RABBIT,
+    RabbitSpiderWar = SINKHOLE, -- no extra fighter in a standing war
     SpillagmiteCaverns = { "shrine_red", "shrine_blue" },
     RockyLand = BATS, BigBatCave = BATS, BatCloister = BATS,
     CentipedeCaveTask = { "fumarole_oasis" },
@@ -52,6 +56,9 @@ local LOW = { never = true, rare = true, uncommon = true }
 function Biomes.Allowed(id, overrides)
     overrides = overrides or {}
     local kind = Biomes.KIND[id]
+    if id == "meadow_village" and overrides.bunnymen == "never" then
+        return false -- the world has no rabbit hutches
+    end
     if kind == "shaft" then
         return overrides.cavelight ~= "never"
     end

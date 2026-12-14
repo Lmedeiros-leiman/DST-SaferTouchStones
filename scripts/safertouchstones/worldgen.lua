@@ -11,6 +11,9 @@ local Worldgen = {}
 Worldgen.PREFIX = "SaferTouchStones_"
 Worldgen.FUMAROLE = "CentipedeCaveTask"
 Worldgen.VANILLA = "ResurrectionStone"
+-- Rooms whose own contents include rabbit hutches (map/rooms/cave/rabbits.lua).
+-- The rabbit tasks also hold pit and background rooms that have none.
+Worldgen.HUTCH_ROOMS = { RabbitArea = true, RabbitTown = true, RabbitCity = true, RabbitSinkhole = true }
 Worldgen.FUMAROLE_ROOMS = { VentsRoom = true, RockTreeRoom = true, VentsRoom_exit = true }
 
 -- World setting multipliers below default (forest_map.lua MULTIPLY).
@@ -258,6 +261,12 @@ function Worldgen.WrapConvert(obj_layout, cfg, env)
         local id = Worldgen.PresetFromName(item)
         if id == nil then
             return Convert(node_id, item, addEntity)
+        end
+        -- Node ids end in the room's name ("RabbitTown:2:RabbitArea"). The
+        -- village's hutch goes only into a room that has hutches of its own.
+        if id == "meadow_village" and not Worldgen.HUTCH_ROOMS[tostring(node_id):match("([^:]*)$")] then
+            id = "meadow"
+            item = Worldgen.PREFIX .. id
         end
         local out = addEntity.args.entitiesOut
         local function stones() return out.resurrectionstone ~= nil and #out.resurrectionstone or 0 end

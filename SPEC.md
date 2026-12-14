@@ -148,7 +148,7 @@ The first version put the light 6 to 10 units out, every plant in a tight disc i
 
 - **Bearing.** The light's centre sits on a diagonal from the stone, so the run to it never crosses a pig head. A shrine's first two trees stand either side of the lane.
 - **Picking at the edge is safe.** Entering light stops Charlie; leaving it starts a fresh 5 to 10 s timer. Grass and saplings take a 1 s long action to pick (`SGwilson.lua`, `dolongaction`). A plant up to about 0.8 units past the light's edge is still a safe pick.
-- **Spacing.** Plants at least 0.75 apart, placed at random (Poisson-disc style, retrying until every plant fits), never on a lattice. Bulbs are exempt from the plant spacing.
+- **Spacing.** Plants at least 0.75 apart, placed at random (Poisson-disc style, retrying until every plant fits), never on a lattice. The village's garden beds are the one exception. Bulbs are exempt from the plant spacing.
 - **Placed grass is safe.** Only transplanted grass can turn into grass gekkos (`prefabs/grass.lua:163-176`).
 - **The lane stays empty.** Nothing is placed in the 3-unit-wide lane between the stone and the light's centre. Rocks and stalagmites have a collision radius of 1, so they keep 1 unit clear of every plant.
 - **Decor is optional.** Each decor piece looks for a free spot; if there is none it is left out. Plants and lights are never left out.
@@ -163,6 +163,7 @@ Three templates, each with biome variants. t = torches rolled (3 to 5); every pr
 | Meadow | `meadow` | `cavelight` (r 5) | Savanna, cave grass | 2 to 4 `cave_fern` | 1 `evergreen` or `twiggytree` at the beam's far rim, 2 to 4 `cave_fern` | no (full moon yes) | 1 |
 | | `meadow_forest` | `cavelight` | Forest | 2 to 4 `cave_fern` | 2 to 3 `evergreen` or `twiggytree` around the beam's far half | no (full moon yes) | 1 |
 | | `meadow_swamp` | `cavelight` | Savanna, cave grass | 2 to 3 `reeds` | 2 to 3 `reeds`, 1 `marsh_tree` just outside the light | no (full moon yes) | 1 |
+| | `meadow_village` | `cavelight` | Savanna, cave grass | 2 to 4 `cave_fern` | 1 `rabbithouse` just past the beam on the far side, 2 to 3 `cave_fern`; the lit plants are two garden beds (see Village) | no (full moon yes) | 1 |
 | | `fumarole_oasis` | `cavelight`; ceiling 12 (see Fumarole) | Cave grass | 2 to 4 `cave_fern_withered` | 3 to 5 `cave_fern_withered` around the rim; 1 to 2 `flower_cave_withered` in the beam's far half, within 3 of its centre | no (full moon yes) | 1 |
 | Shrine | `shrine_blue`, `shrine_blue_glade` | 3 `mushtree_tall` (r 1.5): two 2.5 apart either side of the lane, one behind | Blue fungus; glade: cave grass | 2 to 4 `cave_fern` | 1 to 2 `houndbone` | yes | 2 |
 | | `shrine_red`, `shrine_red_glade`, `shrine_red_rocky` | 3 `mushtree_medium` (r 1.25), 2.2 apart | Red fungus; glade: cave grass | 2 to 4 `cave_fern` | 2 stalagmites behind the trees (`stalagmite` / `_med`; rocky: `stalagmite_tall` / `_tall_med`) | yes | 2 |
@@ -179,6 +180,19 @@ All prefabs exist in the game scripts and grow in some cave room (`map/rooms/cav
 
 **What the rework dropped.** The first version had 15 presets; a world has 2 Caves stones by default, and all 15 shared one outline. Gone: the small-shaft presets as full layouts (a 2.5-unit beam can only hold a dense clump; it survives as the meadows' compact form), the drawn shapes (Lit Path, Two Banks, Fairy Ring), Stone Clearing, and double and triple Light Flowers (their 6-unit flare pushed the bulb bed 13 units out).
 
+### Village
+
+`meadow_village` is the meadow told as a bunnyman's garden, so that a planted patch has a reason to be there.
+
+- **Beds.** The 3 lit torches' worth stand in two beds under the beam: 6 grass tufts on one side of the path, 6 saplings on the other, each bed 2 rows of 3, 1.1 to 1.2 apart with a little jitter. The path between the beds is the lane from the stone, 1.4 wide or more, and it leads on to the hutch. Dressing and twiggy trees keep off it.
+- **Hutch.** One `rabbithouse`, 6.2 to 6.8 past the beam's centre on the far side, so outside the beam and 17 units or more from the stone. It gives no light of its own (`prefabs/rabbithouse.lua`).
+- **Where.** The RabbitTown and RabbitCity tasks only, and within them only a room whose own contents include hutches (RabbitArea, RabbitTown, RabbitCity, RabbitSinkhole; `map/rooms/cave/rabbits.lua`). In their pit and background rooms the stone gets the plain meadow. A bunnyman attacks anything with the `monster` tag (Webber) within 16 units and anyone carrying meat within 8 (`prefabs/bunnyman.lua`, `NormalRetargetFn`); a revived player has an empty inventory, a revived Webber does not get that pass. So the mod adds a hutch only where that risk already exists, and never in RabbitSpiderWar, with matching off, or as a fallback. Distance is no guarantee: a bunnyman wanders from its hutch.
+- **World settings.** With the world's Rabbit Hutches setting (`bunnymen`) on None, the village is out and the stone gets a plain meadow.
+- **Compact form.** The plain compact meadow: no hutch, no beds.
+- **Twiggy worlds.** The sapling bed becomes a bed of loose twigs, as everywhere else. [Not seen in game; it may read as dropped items, not a garden.]
+
+This is the one exception to "nothing that spawns creatures". Bunnymen also drop carrots and meat when killed; that is accepted here because the towns are already full of them.
+
 ### Biome lists
 
 The stone's task (`map/tasksets/caves.lua:91-93`) picks the list. Background tiles from `map/tasks/caves.lua`.
@@ -193,7 +207,8 @@ The stone's task (`map/tasksets/caves.lua:91-93`) picks the list. Background til
 | Sinkhole | UndergroundForest, PleasantSinkhole | `meadow`, `meadow_forest` |
 | Spider sinkhole | SpiderLand | `shrine_blue`, `meadow` |
 | Swamp | SwampySinkhole, CaveSwamp | `meadow_swamp` |
-| Rabbit | RabbitTown, RabbitCity, RabbitSpiderWar | `meadow`, `meadow_forest` |
+| Rabbit towns | RabbitTown, RabbitCity | `meadow_village`, `meadow` |
+| Rabbit and spider war | RabbitSpiderWar | `meadow`, `meadow_forest` |
 | Spillagmite | SpillagmiteCaverns | `shrine_red`, `shrine_blue` |
 | Rocky and bat caves | RockyLand, BigBatCave, BatCloister | `shrine_red_rocky`, `shrine_blue` |
 | Fumarole | CentipedeCaveTask | `fumarole_oasis`, in a node the mod picks (see Fumarole) |
@@ -212,7 +227,7 @@ Rocky and bat-cave tasks get no light shaft: bats from the nearby bat caves woul
 
 The oasis's ceiling is 12 units, not 18 (its light edge rolls 6 to 7.5 like every meadow). With a shadow rift active, vent rocks seed miasma that spreads up to 12 units from a vent (`prefabs/cave_vents.lua:179-229`, `components/miasmamanager.lua:243-277`) and slows the player to 40%, so each unit of miasma costs about 0.25 s more. 12 units would leave 1.2 s of margin on the worst roll, enough for about 4 units of miasma on the way; at 7.5 units the margin is about 2 s. Vent mites can still spawn near players, as in vanilla. No bats live in vent rooms, but a bat within 40 units in a neighbouring task can still use the shaft.
 
-**Rejected for this mod:** `fireflies`, `wormlight_plant` (a second light source that glows on its own); `lightflier_flower`, `cavelightmoon`, `mushtree_moon` (lunar only); `marsh_bush` (thorns hurt at 50 health); berry bushes, carrots, cave bananas, lichen, mushroom caps (free food; a raw red cap also costs 20 health); anything that spawns creatures (rabbit houses, spider holes and dens, slurtle holes, bat caves, tentacles, ponds); `fissure` (shadow creatures); `flint`, `rocks`, `goldnugget`, `boneshard` (ground items, flint is a tool shortcut). Light Flowers drop a `lightbulb` when picked; that's vanilla behaviour of the plant and stays.
+**Rejected for this mod:** `fireflies`, `wormlight_plant` (a second light source that glows on its own); `lightflier_flower`, `cavelightmoon`, `mushtree_moon` (lunar only); `marsh_bush` (thorns hurt at 50 health); berry bushes, carrots, cave bananas, lichen, mushroom caps (free food; a raw red cap also costs 20 health); anything that spawns creatures (spider holes and dens, slurtle holes, bat caves, tentacles, ponds); `fissure` (shadow creatures); `flint`, `rocks`, `goldnugget`, `boneshard` (ground items, flint is a tool shortcut). Light Flowers drop a `lightbulb` when picked; that's vanilla behaviour of the plant and stays. A rabbit house is allowed in one place only, the village preset (see Village).
 
 ## Options
 

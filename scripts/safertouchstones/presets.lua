@@ -161,6 +161,7 @@ Presets.PeakRadius = peak_radius
 -- edge: { lo, hi }, the roll for the anchor light's near edge.
 -- ceiling: the anchor light's edge may be at most this far from the stone.
 -- turf: { core, rim }, tile names; rim may be nil.
+-- path: the lane continues this far past the light centre (village only).
 
 local function shaft(prefab) return function() return { { prefab, 0, 0, anchor = true } } end end
 
@@ -326,6 +327,40 @@ P.fumarole_oasis = meadow({
         { "flower_cave_withered", { 1, 2 }, at_arc(0.5, 3, math.rad(80)), light = true },
     },
 })
+
+-- Village: the meadow as a bunnyman's garden. Two beds under the beam, grass
+-- on one side and saplings on the other, a path between them from the stone to
+-- a hutch behind. Rabbit biomes only (see biomes.lua): bunnymen attack monster
+-- characters and anyone carrying meat, so a hutch goes only where hutches
+-- already are. The hutch stands just past the beam, 17 units or more from the
+-- stone.
+local BED_ROWS, BED_COLS, BED_JITTER = { 0.8, 2.0 }, { 0.9, 2.0, 3.1 }, 0.12
+local function garden(n)
+    local jobs = {}
+    for _, bed in ipairs({ { -1, "grass" }, { 1, "sapling" } }) do
+        local side, prefab = bed[1], bed[2]
+        local left = n
+        for _, a in ipairs(BED_ROWS) do
+            for _, b in ipairs(BED_COLS) do
+                if left > 0 then
+                    left = left - 1
+                    jobs[#jobs + 1] = { prefab, 1, region(a, side * b, BED_JITTER) }
+                end
+            end
+        end
+    end
+    return jobs
+end
+P.meadow_village = meadow({
+    turf = { "SAVANNA", "SINKHOLE" },
+    decor = {
+        { "rabbithouse", 1, at_arc(6.2, 6.8, math.rad(8)) },
+        FERNS,
+        { "cave_fern", { 2, 3 }, at_arc(3.8, 5.0, math.rad(110)) },
+    },
+})
+P.meadow_village.plants = garden
+P.meadow_village.path = 5.5 -- decor keeps off the path this far past the beam's centre; the hutch stands beyond
 
 -- Shrine: mushroom trees at the corner of the stone's wood floor, the stone
 -- itself still in the dark.
@@ -512,6 +547,7 @@ function Presets.Build(id, opts)
             for _ = 1, 200 do
                 local a, b = d[3](rng, ctx)
                 local free = not (a >= -D and in_lane(a, b))
+                    and not (def.path and a >= 0 and a < def.path and math.abs(b) < 1.5)
                 if free then
                     for _, q in ipairs(placed) do
                         if dist(a, b, q.a, q.b) < gap_between(me, q) then free = false break end

@@ -407,6 +407,36 @@ test("presets: the scene is one place: dressing by the stone, the light within r
     end
 end)
 
+test("presets: the village is two beds under the beam, a path between them and one hutch behind", function()
+    for seed = 1, 500 do
+        local built = Presets.Build("meadow_village", { rng = lcg(seed) })
+        local hutches = 0
+        for _, it in ipairs(built.items) do
+            local a, b = frame(built.D, it)
+            if it.prefab == "rabbithouse" then
+                hutches = hutches + 1
+                ok(dist(it, { x = 0, z = 0 }) >= 16, "hutch " .. dist(it, { x = 0, z = 0 }) .. " from the stone, seed " .. seed)
+                ok(math.sqrt(a * a + b * b) >= R.cavelight + 1 and a > 0, "hutch in the beam")
+            elseif it.lit then
+                ok(math.abs(b) >= 0.7, "plant on the path, seed " .. seed)
+                ok((b < 0) == (it.prefab == "grass"), it.prefab .. " in the wrong bed")
+            end
+        end
+        eq(hutches, 1, "hutches, seed " .. seed)
+        local twiggy = Presets.Build("meadow_village", { rng = lcg(seed), twiggy = true, twiggytree_active = true })
+        for _, it in ipairs(twiggy.items) do
+            local a, b = frame(twiggy.D, it)
+            if it.decor and it.prefab ~= "rabbithouse" then
+                ok(not (a >= 0 and a < 5.5 and math.abs(b) < 1.5), it.prefab .. " on the path to the hutch, seed " .. seed)
+            end
+        end
+        eq(count_of("meadow_village", { rng = lcg(seed), compact = true }, "rabbithouse"), 0, "hutch in the compact form")
+    end
+    for _, id in ipairs(IDS) do
+        if id ~= "meadow_village" then eq(count_of(id, { rng = lcg(5) }, "rabbithouse"), 0, id .. " has a hutch") end
+    end
+end)
+
 test("presets: oasis withered flowers sit within 3 of the beam, on its far half", function()
     for seed = 1, 2000 do
         local built = Presets.Build("fumarole_oasis", { rng = lcg(seed) })
@@ -448,6 +478,18 @@ test("biomes: every vanilla stone task has its own list, and every listed preset
     end
     for _, id in ipairs(Biomes.ANY) do ok(Presets.ALL[id] ~= nil, id .. " isn't a preset") end
     for id in pairs(Presets.ALL) do ok(Biomes.KIND[id] ~= nil, id .. " has no kind") end
+end)
+
+test("biomes: the village goes to rabbit tasks only, and not to a world without hutches", function()
+    for _, task in ipairs(VANILLA_TASKS) do
+        local has = false
+        for _, id in ipairs(Biomes.TASKS[task]) do has = has or id == "meadow_village" end
+        eq(has, task == "RabbitTown" or task == "RabbitCity", task)
+    end
+    for _, id in ipairs(Biomes.ANY) do ok(id ~= "meadow_village", "village with matching off") end
+    for _, id in ipairs(Biomes.FALLBACK) do ok(id ~= "meadow_village", "village as a fallback") end
+    eq(table.concat(Biomes.Candidates("RabbitTown", { bunnymen = "never" }, true), ","), "meadow", "no hutches in the world")
+    eq(table.concat(Biomes.Candidates("RabbitTown", {}, true), ","), "meadow_village,meadow", "rabbit town")
 end)
 
 test("biomes: rocky and bat-cave stones never get a shaft", function()
@@ -650,6 +692,22 @@ test("worldgen: Convert falls back full -> smaller compact -> vanilla, and leave
     Worldgen.WrapConvert(obj, cfg, wenv())
     obj.Convert(1, "Maxwell1", add_fn())
     eq(calls[1], "vanilla:Maxwell1", "other layout")
+end)
+
+test("worldgen: the village keeps its hutch only in a room that has hutches", function()
+    local function hutches(node_id)
+        local obj = fake_layouts(99)
+        Worldgen.WrapConvert(obj, { overrides = {} }, wenv(3))
+        local add = add_fn()
+        obj.Convert(node_id, "SaferTouchStones_meadow_village", add)
+        eq(#add.args.entitiesOut.resurrectionstone, 1, node_id .. " stones")
+        ok(add.args.entitiesOut.grass ~= nil, node_id .. " has no plants")
+        return add.args.entitiesOut.rabbithouse ~= nil and #add.args.entitiesOut.rabbithouse or 0
+    end
+    eq(hutches("RabbitTown:2:RabbitArea"), 1, "rabbit room")
+    eq(hutches("RabbitCity:0:RabbitCity"), 1, "city room")
+    eq(hutches("RabbitTown:BG_3:BGSinkhole"), 0, "background room")
+    eq(hutches("RabbitTown:1:PitRoom"), 0, "pit room")
 end)
 
 test("worldgen: compact layouts fit 5 tiles, full ones 7", function()
