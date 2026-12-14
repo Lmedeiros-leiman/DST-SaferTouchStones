@@ -299,20 +299,17 @@ local function check_build(id, opts, label)
                 if dist(p, l) <= r + (bulbs and 0 or Presets.EDGE_BAND) + EPS then covered = true break end
             end
             ok(covered, label .. " plant " .. p.prefab .. " out of reach")
-            ok(built.Cover(p.x, p.z) < 0, label .. " lit plant off the turf")
             ok(math.max(math.abs(p.x), math.abs(p.z)) >= Presets.WOOD - EPS, label .. " lit plant on the wood floor")
         else
-            -- Scattered around the stone: off the wood floor, inside the ring, on the turf.
+            -- Scattered around the stone: off the wood floor, inside the ring.
             local d = dist(p, stone)
             ok(d <= ring_hi + EPS, label .. " scattered plant " .. d .. " from the stone")
             ok(math.max(math.abs(p.x), math.abs(p.z)) >= Presets.WOOD - EPS, label .. " scattered plant on the wood floor")
-            ok(built.Cover(p.x, p.z) < 0, label .. " scattered plant off the turf")
             for _, q in ipairs(plants) do
                 if q ~= p and not q.lit and not (p.bed or q.bed) then ok(dist(p, q) >= Presets.RING_SPACING - EPS, label .. " scattered plants bunched") end
             end
         end
     end
-    ok(built.Cover(0, 0) < 0, label .. " stone off the turf")
     if bulbs then
         -- The lit torch's worth sits inside the tree's own light, lit while every bulb recharges.
         local tree
@@ -533,7 +530,7 @@ test("biomes: weights 2 for night-lit presets, 1 for shafts", function()
         local id = Biomes.Choose("GreenForest", {}, rng, true)
         c[id] = (c[id] or 0) + 1
     end
-    ok(math.abs(c.shrine_green_glade / n - 2 / 3) < 0.02, "green shrine " .. c.shrine_green_glade)
+    ok(math.abs(c.shrine_green / n - 2 / 3) < 0.02, "green shrine " .. c.shrine_green)
     ok(math.abs(c.meadow / n - 1 / 3) < 0.02, "meadow " .. c.meadow)
 end)
 
@@ -558,7 +555,6 @@ local function wenv(seed)
         IsImpassableTile = function(tile) return tile == IMPASSABLE end,
         IsPrefabInactive = function() return false end,
         VanillaLayout = function() return { ground = { { 9, 9 }, { 9, 9 } }, ground_types = GROUND_TYPES } end,
-        Tile = function(name) return name end,
         rng = lcg(seed or 1), print = function() end,
     }
 end
@@ -732,10 +728,8 @@ test("worldgen: compact layouts fit 5 tiles, full ones 7", function()
     end
 end)
 
-test("worldgen: the ground covers every item, keeps the wood under the stone and paints the preset's turf", function()
+test("worldgen: the ground covers every item and paints nothing but the wood under the stone", function()
     local env = wenv()
-    local index = {}
-    for i, name in ipairs(GROUND_TYPES) do index[name] = i end
     for seed = 1, 40 do
         for _, id in ipairs(IDS) do
             for _, compact in ipairs({ false, true }) do
@@ -751,41 +745,22 @@ test("worldgen: the ground covers every item, keeps the wood under the stone and
                 -- The stone keeps a tile corner: N/2 + its x is a whole number.
                 eq(N / 2 + sx, math.floor(N / 2 + sx), id .. " stone off a tile corner")
                 eq(N / 2 + sy, math.floor(N / 2 + sy), id .. " stone off a tile corner")
-                local core, rim = index[built.turf[1]], index[built.turf[2] or ""]
-                ok(core ~= nil, id .. " has no turf tile")
-                local wood, turf = 0, 0
+                local wood = 0
                 for r = 1, N do
                     eq(#layout.ground[r], N, id .. " ground row")
                     for c = 1, N do
                         local v = layout.ground[r][c]
-                        if v == 9 then wood = wood + 1 elseif v == core then turf = turf + 1 end
-                        ok(v == 0 or v == 9 or v == core or v == rim, id .. " unknown tile " .. tostring(v))
+                        if v == 9 then wood = wood + 1 end
+                        ok(v == 0 or v == 9, id .. " painted tile " .. tostring(v))
                     end
                 end
                 eq(wood, 4, id .. " wood tiles")
-                ok(turf >= 3, id .. " only " .. turf .. " turf tiles")
                 -- Columns N/2 + x and N/2 + 1 + x hold the patch.
                 eq(layout.ground[N / 2 + sy][N / 2 + sx], 9, id .. " patch under the stone")
                 eq(layout.ground[N / 2 + 1 + sy][N / 2 + 1 + sx], 9, id .. " patch under the stone")
-                -- Every lit plant and every anchor light stands on the core turf.
-                for _, it in ipairs(built.items) do
-                    if it.lit or it.anchor then
-                        local v = layout.ground[math.floor(N / 2 + 1 + it.ty + sy)][math.floor(N / 2 + 1 + it.tx + sx)]
-                        ok(v == core or v == 9, id .. " " .. it.prefab .. " on tile " .. tostring(v))
-                    end
-                end
             end
         end
     end
-end)
-
-test("worldgen: no turf when the game doesn't know the tile; the wood stays", function()
-    local env = wenv()
-    env.Tile = function() return nil end
-    local layout = Worldgen.BuildLayout("x", "meadow", { rng = lcg(1) }, env.VanillaLayout(), env)
-    local painted = 0
-    for _, row in ipairs(layout.ground) do for _, v in ipairs(row) do if v ~= 0 then painted = painted + 1 end end end
-    eq(painted, 4, "painted tiles")
 end)
 
 test("worldgen: twiggy worlds get loose twigs scaled by the sapling setting", function()

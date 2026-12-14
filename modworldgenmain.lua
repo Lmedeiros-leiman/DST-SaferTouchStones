@@ -18,7 +18,6 @@ local env = {
     LAYOUT_STATIC = G.LAYOUT.STATIC,
     IsImpassableTile = function(tile) return G.TileGroupManager:IsImpassableTile(tile) end,
     IsPrefabInactive = PrefabSwaps.IsPrefabInactive,
-    Tile = function(name) return G.WORLD_TILES[name] end,
     -- map/layouts loads lazily, after the world's prefab swaps are chosen.
     VanillaLayout = function() return require("map/layouts").Layouts[Worldgen.VANILLA] end,
     rng = math.random,

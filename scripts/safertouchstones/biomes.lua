@@ -7,14 +7,10 @@ local Biomes = {}
 Biomes.KIND = {
     meadow = "shaft", meadow_forest = "shaft", meadow_swamp = "shaft", fumarole_oasis = "shaft",
     meadow_village = "shaft",
-    shrine_blue = "trees", shrine_blue_glade = "trees",
-    shrine_red = "trees", shrine_red_glade = "trees", shrine_red_rocky = "trees",
-    shrine_green = "trees", shrine_green_glade = "trees",
+    shrine_blue = "trees", shrine_red = "trees", shrine_red_rocky = "trees", shrine_green = "trees",
     bulb_bed = "bulbs",
 }
 
--- A shrine paints the fungus turf of its trees. In the forest that already has
--- that turf, the "glade" variant paints cave grass, so the patch still shows.
 local MUD = { "bulb_bed", "shrine_green" }
 local MIXED_FUNGUS = { "shrine_blue", "shrine_red", "shrine_green" }
 local SINKHOLE = { "meadow", "meadow_forest" }
@@ -26,9 +22,9 @@ local BATS = { "shrine_red_rocky", "shrine_blue" }
 
 Biomes.TASKS = {
     MudWorld = MUD, MudCave = MUD, MudLights = MUD, MudPit = MUD,
-    RedForest = { "shrine_red_glade" },
-    GreenForest = { "shrine_green_glade", "meadow" },
-    BlueForest = { "shrine_blue_glade" },
+    RedForest = { "shrine_red" },
+    GreenForest = { "shrine_green", "meadow" },
+    BlueForest = { "shrine_blue" },
     FungalNoiseForest = MIXED_FUNGUS, FungalNoiseMeadow = MIXED_FUNGUS,
     UndergroundForest = SINKHOLE, PleasantSinkhole = SINKHOLE,
     SpiderLand = { "shrine_blue", "meadow" },

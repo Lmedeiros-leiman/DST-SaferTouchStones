@@ -6,8 +6,8 @@
 -- The scene is centred on the stone. The light is on it: a light shaft falls
 -- on the stone itself; mushroom trees, which can't stand on it, stand at the
 -- corners of its wood floor. The torch plants are scattered in a ring all
--- around, one torch's worth of them where the light reaches, and Cover()
--- describes a turf disc under all of it.
+-- around, one torch's worth of them where the light reaches. No ground is
+-- painted but the stone's own wood floor: the biome's floor stays.
 --
 -- Shapes are written in a frame turned 45 degrees from the layout's axes:
 -- a along (1, 1)/sqrt(2), b along (-1, 1)/sqrt(2). The pig heads stand 4 units
@@ -134,7 +134,6 @@ local function is_shaft(prefab) return prefab:find("^cavelight") ~= nil end
 --   returns one candidate spot; Build keeps it off the wood floor and off
 --   everything placed before it. Decor is dressing: a piece with no free spot
 --   is left out.
--- turf: { core, rim }, tile names; rim may be nil.
 
 local function shaft() return { { "cavelight", 0, 0, anchor = true } } end
 
@@ -249,15 +248,12 @@ local function meadow(def)
     return def
 end
 P.meadow = meadow({
-    turf = { "SAVANNA", "SINKHOLE" },
     decor = { FERNS, { big_tree, 1, ring_at(7, 8.8) } },
 })
 P.meadow_forest = meadow({
-    turf = { "FOREST" },
     decor = { FERNS, { big_tree, { 2, 3 }, ring_at(6.5, 8.8) } },
 })
 P.meadow_swamp = meadow({
-    turf = { "SAVANNA", "SINKHOLE" },
     decor = {
         { "reeds", { 4, 6 }, ring_at(5, 9) },
         { "marsh_tree", 1, ring_at(8, 9) },
@@ -265,7 +261,6 @@ P.meadow_swamp = meadow({
 })
 -- The fumarole's one pocket of life: withered at the rim, alive under the beam.
 P.fumarole_oasis = meadow({
-    turf = { "SINKHOLE" },
     decor = {
         { "cave_fern_withered", { 5, 8 }, ring_at(6.5, 9.3) },
         -- At the beam's edge, so the beam lights them by day.
@@ -280,7 +275,6 @@ P.fumarole_oasis = meadow({
 -- only where hutches already are.
 local BED_ROWS, BED_COLS, BED_JITTER = { 6.9, 8.0 }, { 0.9, 2.0 }, 0.12
 P.meadow_village = meadow({
-    turf = { "SAVANNA", "SINKHOLE" },
     beds = 2, -- torches' worth planted in the beds; the full form only
     path = 11, -- decor keeps off the path from the stone this far; the hutch stands beyond
     decor = {
@@ -313,18 +307,14 @@ end
 local SHORT = stalagmites("stalagmite", "stalagmite_med")
 local TALL = stalagmites("stalagmite_tall", "stalagmite_tall_med")
 
-P.shrine_blue = shrine("mushtree_tall", { turf = { "FUNGUS" }, decor = { FERNS, BONES } })
-P.shrine_blue_glade = shrine("mushtree_tall", { turf = { "SINKHOLE" }, decor = { FERNS, BONES } })
-P.shrine_red = shrine("mushtree_medium", { turf = { "FUNGUSRED" }, decor = { FERNS, SHORT } })
-P.shrine_red_glade = shrine("mushtree_medium", { turf = { "SINKHOLE" }, decor = { FERNS, SHORT } })
-P.shrine_red_rocky = shrine("mushtree_medium", { turf = { "FUNGUSRED" }, decor = { FERNS, TALL } })
-P.shrine_green = shrine("mushtree_small", { turf = { "FUNGUSGREEN" }, decor = { FERNS } })
-P.shrine_green_glade = shrine("mushtree_small", { turf = { "SINKHOLE" }, decor = { FERNS } })
+P.shrine_blue = shrine("mushtree_tall", { decor = { FERNS, BONES } })
+P.shrine_red = shrine("mushtree_medium", { decor = { FERNS, SHORT } })
+P.shrine_red_rocky = shrine("mushtree_medium", { decor = { FERNS, TALL } })
+P.shrine_green = shrine("mushtree_small", { decor = { FERNS } })
 
 P.bulb_bed = {
     lights = bulbs(3, 4),
     plants = bulb_plants,
-    turf = { "FUNGUSGREEN" },
     decor = {
         FERNS,
         { "stalagmite_tall_low", 1, ring_at(7.5, 9) },
@@ -353,7 +343,7 @@ end
 --   twiggytree_active   twiggy trees exist in this world
 -- Returns {
 --   items = { {prefab, x, z, plant, lit, bed, light, anchor, decor} },
---   torches, lights, turf = { core, rim }, Cover = function(x, z) }
+--   torches, lights }
 function Presets.Build(id, opts)
     local def = P[id]
     assert(def ~= nil, "unknown preset " .. tostring(id))
@@ -478,13 +468,7 @@ function Presets.Build(id, opts)
         end
     end
 
-    -- The turf: a disc under the ring of plants. Negative inside; the value
-    -- is the distance to its edge, in world units.
-    local function Cover(x, z)
-        return dist(x, z, 0, 0) - (reach + 0.5)
-    end
-
-    return { items = items, D = 0, torches = torches, lights = lights, turf = def.turf, Cover = Cover }
+    return { items = items, D = 0, torches = torches, lights = lights }
 end
 
 return Presets

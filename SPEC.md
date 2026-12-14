@@ -3,7 +3,7 @@
 **What:** in the Caves, a player who revives at a Touch Stone gets a fair start. Two features:
 
 1. **Charlie waits for you to stand up.** Charlie's timer starts when the player regains control after the revive, plus 0.2 s, instead of during the wake-up animation.
-2. **Lucky surroundings.** Every Touch Stone generates as one small scene: a patch of turf that holds the stone, one light source, and enough grass tufts and saplings for a few torches, themed after the biome it landed in. Nothing glows that wouldn't glow anyway. It should read as a place that was always there, not as a mod.
+2. **Lucky surroundings.** Every Touch Stone generates as one small scene: one light source on the stone, and enough grass tufts and saplings for a few torches, themed after the biome it landed in. Nothing glows that wouldn't glow anyway. It should read as a place that was always there, not as a mod.
 
 **Status:** built. The first version ran in game on 2026-12-13 and its surroundings read as a stone with a separate clump of plants dropped next to it; feature 2's layouts were reworked the same day (see "What the rework changed"). The rework generates worlds without errors but hasn't been looked at in game yet. Offline tests pass (`lua5.1 tests/run.lua`); the open questions at the end are the in-game and worldgen checks still to do.
 
@@ -36,7 +36,7 @@ Darkness is the target. Creatures near the stone can be waited out, and hunger i
 | Weights | Presets lit at night (mushroom trees, bulbs) weigh 2, shaft presets weigh 1. |
 | Biome | The preset matches the biome (task) the stone landed in. |
 | Distance | None: the scene is centred on the stone. A shaft's centre is the stone; mushroom trees stand 5.3 to 5.7 units out, at the wood floor's corners. |
-| Ground | Each scene paints a disc of turf under the stone and its ring of plants, as vanilla's own sinkhole set pieces do. |
+| Ground | No painted turf: the stone keeps its vanilla 2×2 wood floor and the biome's own floor stays everywhere else. The first reworks painted turf around the stone; with 4-unit tiles around a 2×2 wood floor it came out as a square border in a foreign colour (three playtest screenshots, 2026-12-13). |
 | Pig heads | Kept, as in vanilla. |
 
 ## Facts from the game scripts
@@ -116,8 +116,7 @@ Every preset has:
 
 - one light source on the stone (see the Light decision),
 - 1 torch's worth of grass tufts and saplings (2 of each) where the ring around the stone meets the light, so the player can pick them while standing in it,
-- the rest scattered around the stone (see below), and
-- a turf disc under all of it.
+- the rest scattered around the stone (see below).
 
 **Reaching the light.** In a shaft scene the player wakes up inside the beam (radius 5), and the lit plants are 4.6 to 5.6 units from the stone. In a tree scene the nearest tree is 5.3 to 5.7 units away, under 1 s of running at `WILSON_RUN_SPEED = 6`; with feature 1 the player has at least 5.2 s. A shaft is dark at cave night (see Dark nights).
 
@@ -134,8 +133,8 @@ Swamp rooms scatter tentacles on their own, and some land in or next to a stone'
 
 The first version put the light 6 to 10 units out, every plant in a tight disc inside it, and nothing else: in game that is a stone, bare cave floor, and a clump. Two reworks later the rules are these.
 
-- **Everything is centred on the stone.** The light is on it, the plants ring it, the turf is a disc under it.
-- **Turf ties it together.** The layout paints a disc of turf under the ring, with a ragged edge (each 4-unit tile is in or out by its distance to the disc's edge, plus up to 1 unit of noise). Every tile under a lit plant or a light is painted. Meadows paint surface turf with a rim of cave grass; shrines paint the fungus turf of their trees. The stone keeps its 2×2 wood floor.
+- **Everything is centred on the stone.** The light is on it and the plants and dressing ring it.
+- **The biome's floor stays.** Only the stone's wood floor is painted. The plants, light and dressing carry the scene.
 - **The plants ring the stone.** Torch plants grow within 8.5 units of the stone (6.5 in the compact form), off the wood floor and clear of the pig heads, in every direction. Apart from the lit torch's worth, the circle is cut into as many slices as there are plants left, turned at random, and each slice gets one plant, grass and saplings in turn, at least 2 units apart. Most are unlit in a tree scene: after the first torch the player walks the ring. In a shaft scene the beam (radius 5) covers the ring's inner edge.
 - **Dressing rings it too.** The preset's ferns, reeds, bones, stalagmites and trees stand 5 to 9 units from the stone, in any direction.
 
@@ -154,19 +153,18 @@ The first version put the light 6 to 10 units out, every plant in a tight disc i
 
 Three templates, each with biome variants. t = torches rolled (3 to 5); every preset places 2t grass tufts and 2t saplings, 2 of each in the light and the rest around the stone.
 
-| Template | Preset | Light | Turf (core, rim) | Dressing, 5 to 9 units from the stone | Lit at cave night | Weight |
-|---|---|---|---|---|---|---|
-| Meadow | `meadow` | `cavelight` (r 5) on the stone | Savanna, cave grass | 3 to 6 `cave_fern`, 1 `evergreen` or `twiggytree` | no (full moon yes) | 1 |
-| | `meadow_forest` | `cavelight` on the stone | Forest | 3 to 6 `cave_fern`, 2 to 3 `evergreen` or `twiggytree` | no (full moon yes) | 1 |
-| | `meadow_swamp` | `cavelight` on the stone | Savanna, cave grass | 4 to 6 `reeds`, 1 `marsh_tree` | no (full moon yes) | 1 |
-| | `meadow_village` | `cavelight` on the stone | Savanna, cave grass | 3 to 6 `cave_fern`; two garden beds and 1 `rabbithouse` (see Village) | no (full moon yes) | 1 |
-| | `fumarole_oasis` | `cavelight` on the stone | Cave grass | 5 to 8 `cave_fern_withered`; 1 to 2 `flower_cave_withered` at the beam's edge | no (full moon yes) | 1 |
-| Shrine | `shrine_blue`, `shrine_blue_glade` | 3 `mushtree_tall` (r 1.5) at three corners of the wood floor | Blue fungus; glade: cave grass | 3 to 6 `cave_fern`, 1 to 2 `houndbone` | yes | 2 |
-| | `shrine_red`, `shrine_red_glade`, `shrine_red_rocky` | 3 `mushtree_medium` (r 1.25) at three corners | Red fungus; glade: cave grass | 3 to 6 `cave_fern`, 2 stalagmites (`stalagmite` / `_med`; rocky: `stalagmite_tall` / `_tall_med`) | yes | 2 |
-| | `shrine_green`, `shrine_green_glade` | 3 `mushtree_small` (r 1) at three corners | Green fungus; glade: cave grass | 3 to 6 `cave_fern` | yes | 2 |
-| Bulb bed | `bulb_bed` | 1 `mushtree_small` at one corner with 3 to 4 `flower_cave` on its outer side | Green fungus | 3 to 6 `cave_fern`, 1 `stalagmite_tall_low` | the tree, yes | 2 |
+| Template | Preset | Light | Dressing, 5 to 9 units from the stone | Lit at cave night | Weight |
+|---|---|---|---|---|---|
+| Meadow | `meadow` | `cavelight` (r 5) on the stone | 3 to 6 `cave_fern`, 1 `evergreen` or `twiggytree` | no (full moon yes) | 1 |
+| | `meadow_forest` | `cavelight` on the stone | 3 to 6 `cave_fern`, 2 to 3 `evergreen` or `twiggytree` | no (full moon yes) | 1 |
+| | `meadow_swamp` | `cavelight` on the stone | 4 to 6 `reeds`, 1 `marsh_tree` | no (full moon yes) | 1 |
+| | `meadow_village` | `cavelight` on the stone | 3 to 6 `cave_fern`; two garden beds and 1 `rabbithouse` (see Village) | no (full moon yes) | 1 |
+| | `fumarole_oasis` | `cavelight` on the stone | 5 to 8 `cave_fern_withered`; 1 to 2 `flower_cave_withered` at the beam's edge | no (full moon yes) | 1 |
+| Shrine | `shrine_blue` | 3 `mushtree_tall` (r 1.5) at three corners of the wood floor | 3 to 6 `cave_fern`, 1 to 2 `houndbone` | yes | 2 |
+| | `shrine_red`, `shrine_red_rocky` | 3 `mushtree_medium` (r 1.25) at three corners | 3 to 6 `cave_fern`, 2 stalagmites (`stalagmite` / `_med`; rocky: `stalagmite_tall` / `_tall_med`) | yes | 2 |
+| | `shrine_green` | 3 `mushtree_small` (r 1) at three corners | 3 to 6 `cave_fern` | yes | 2 |
+| Bulb bed | `bulb_bed` | 1 `mushtree_small` at one corner with 3 to 4 `flower_cave` on its outer side | 3 to 6 `cave_fern`, 1 `stalagmite_tall_low` | the tree, yes | 2 |
 
-A "glade" shrine is for the forest that already has the trees' own turf: there the fungus turf wouldn't show, so the patch is cave grass.
 
 A withered Light Flower, once lit, glows about 20 s (r 2, peak 2.66) and recharges about 200 s (`flower_cave.lua:471-486`, `TUNING.FLOWER_CAVE_WITHERED_*`); it sits at the beam's edge, about 5 units from the stone.
 
@@ -196,9 +194,9 @@ The stone's task (`map/tasksets/caves.lua:91-93`) picks the list. Background til
 | Biome | Tasks | Presets |
 |---|---|---|
 | Mud | MudWorld, MudCave, MudLights, MudPit | `bulb_bed`, `shrine_green` |
-| Red forest | RedForest | `shrine_red_glade` |
-| Green forest | GreenForest | `shrine_green_glade`, `meadow` |
-| Blue forest | BlueForest | `shrine_blue_glade` |
+| Red forest | RedForest | `shrine_red` |
+| Green forest | GreenForest | `shrine_green`, `meadow` |
+| Blue forest | BlueForest | `shrine_blue` |
 | Mixed fungus | FungalNoiseForest, FungalNoiseMeadow | `shrine_blue`, `shrine_red`, `shrine_green` |
 | Sinkhole | UndergroundForest, PleasantSinkhole | `meadow`, `meadow_forest` |
 | Spider sinkhole | SpiderLand | `shrine_blue`, `meadow` |
@@ -244,5 +242,5 @@ None.
 1. Footprint. A full preset needs a 5×5 to 7×7 tile square, a compact one 4×4 or 5×5, against the vanilla piece's 2×2. Generate test worlds and count how often each step of the fallback runs. Also check whether the reserved square looks bare, and whether `ReserveSpace` (engine code, not in the scripts) can reserve tiles that are cave wall or void; if it can, plants could land off the walkable ground. Two seeds to look for: one where the reservation succeeds but the stone lands off land (do leftover entities or reserved tiles crowd out the retry?), and one where the stone is added but a later terrain pass removes it (does the success check fire too early?).
 2. In-game checks before release: wake-up animation length, the real lit radius of each light (the light threshold is .075 and falloff .3 to .6, so the lit circle is likely below nominal), and that a `mushtree_small` keeps its bulbs lit.
 3. Fumarole Oasis looks. It is the one preset whose grass and saplings don't grow in its biome (vent rooms hold vent rocks, rock trees, withered ferns and withered Light Flowers, `map/rooms/cave/vents.lua`). The withered rim is there to make it read as a pocket that survived. Check in a test world whether it looks natural enough.
-4. The reworked scenes haven't been seen in game. Check that each reads as one place: that the turf patch looks grown and not like a painted square (tiles are 4 units, so the blob is coarse), that fungus turf under a shrine suits rocky and mud caves, and that the trees at the wood floor's corner leave the stone itself dark.
+4. The reworked scenes haven't been seen in game. Check that each reads as one place. Without painted turf, check whether the plants read as a ring and whether the reserved square looks bare next to the cave around it. Earlier note, now moot: that the turf patch looks grown and not like a painted square (tiles are 4 units, so the blob is coarse), that fungus turf under a shrine suits rocky and mud caves, and that the trees at the wood floor's corner leave the stone itself dark.
 5. Other creatures in the scene. Tentacles are handled (feature 3). Spider dens, Big Tentacles and anything else a room spawns next to the stone are not; whether room spawns can land inside the reserved square is the same unknown as in question 1.
