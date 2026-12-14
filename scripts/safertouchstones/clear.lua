@@ -10,8 +10,8 @@
 
 local Clear = {}
 
--- The scene's lit area ends at most 12 units from the stone and a tentacle
--- reaches 4 (TUNING.TENTACLE_ATTACK_DIST).
+-- The scene reaches at most 12 units from the stone (the village's hutch) and
+-- a tentacle reaches 4 (TUNING.TENTACLE_ATTACK_DIST).
 Clear.RADIUS = 16
 Clear.MARGIN = 1 -- moved tentacles stand this far outside the circle
 Clear.STEPS = 24 -- ring positions tried, 15 degrees apart

@@ -238,9 +238,8 @@ local function check_build(id, opts, label)
     end
     local t = built.torches
     local stone = { x = 0, z = 0 }
-    -- One torch's worth in the light; the village's full form keeps two in its beds.
-    local LIT = (id == "meadow_village" and not opts.compact) and 4 or 2
-    local ring_hi = opts.compact and Presets.COMPACT_RING or Presets.RING[2]
+    local LIT = 2 -- one torch's worth in the light
+    local ring_hi = opts.compact and Presets.COMPACT_RING or Presets.RING
 
     eq(by.resurrectionstone, 1, label .. " stones")
     eq(by.pighead, 4, label .. " pig heads")
@@ -271,18 +270,18 @@ local function check_build(id, opts, label)
         end
     end
 
-    -- Floor: no light at its peak reaches within its floor of the stone
-    -- (4.5 for mushroom trees, 6 for shafts and bulbs).
-    for _, l in ipairs(lights) do
-        ok(dist(l, stone) - Presets.PeakRadius(l.prefab) >= Presets.Floor(l.prefab) - EPS,
-            label .. " " .. l.prefab .. " lights within the floor")
+    -- The light is on the stone: a shaft at its centre, or mushroom trees
+    -- at the corners of its wood floor.
+    ok(#anchors >= 1, label .. " has no light")
+    for _, a in ipairs(anchors) do
+        local d = dist(a, stone)
+        if a.prefab == "cavelight" then
+            ok(d < EPS, label .. " shaft " .. d .. " off the stone")
+        else
+            ok(d >= 5.2 and d <= 5.8, label .. " tree " .. d .. " from the stone")
+            ok(math.min(math.abs(a.x), math.abs(a.z)) >= 3, label .. " tree off the corner")
+        end
     end
-    ok(dist(stone, stone) == 0 and Presets.Floor("mushtree_tall") == 4.5 and Presets.Floor("cavelight") == 6, "floors")
-    -- Anchor edge within [floor, ceiling].
-    local edge = math.huge
-    for _, a in ipairs(anchors) do edge = math.min(edge, dist(a, stone) - R[a.prefab]) end
-    ok(edge >= Presets.Floor(anchors[1].prefab) - EPS, label .. " anchor edge below the floor: " .. edge)
-    ok(edge <= Presets.ALL[id].ceiling + EPS, label .. " anchor edge above the ceiling: " .. edge)
 
     -- Every lit plant can be picked from inside a light; the others grow by
     -- the stone, off the lane.
@@ -301,14 +300,15 @@ local function check_build(id, opts, label)
             end
             ok(covered, label .. " plant " .. p.prefab .. " out of reach")
             ok(built.Cover(p.x, p.z) < 0, label .. " lit plant off the turf")
+            ok(math.max(math.abs(p.x), math.abs(p.z)) >= Presets.WOOD - EPS, label .. " lit plant on the wood floor")
         else
             -- Scattered around the stone: off the wood floor, inside the ring, on the turf.
             local d = dist(p, stone)
             ok(d <= ring_hi + EPS, label .. " scattered plant " .. d .. " from the stone")
-            ok(math.max(math.abs(p.x), math.abs(p.z)) >= Presets.RING[1] - EPS, label .. " scattered plant on the wood floor")
+            ok(math.max(math.abs(p.x), math.abs(p.z)) >= Presets.WOOD - EPS, label .. " scattered plant on the wood floor")
             ok(built.Cover(p.x, p.z) < 0, label .. " scattered plant off the turf")
             for _, q in ipairs(plants) do
-                if q ~= p and not q.lit then ok(dist(p, q) >= Presets.RING_SPACING - EPS, label .. " scattered plants bunched") end
+                if q ~= p and not q.lit and not (p.bed or q.bed) then ok(dist(p, q) >= Presets.RING_SPACING - EPS, label .. " scattered plants bunched") end
             end
         end
     end
@@ -387,31 +387,21 @@ test("presets: shrine stalagmites follow the variant", function()
     ok(has("shrine_red_rocky", "stalagmite_tall") and not has("shrine_red_rocky", "stalagmite"), "rocky variant")
 end)
 
-test("presets: the scene is one place: dressing by the stone, the light within reach", function()
+test("presets: the scene is one place: everything within reach of the stone, nothing on its wood floor", function()
     for _, id in ipairs(IDS) do
-        local dressed, total = 0, 300
-        for seed = 1, total do
-            local built = Presets.Build(id, { rng = lcg(seed * 3 + 1) })
-            local near = false
+        for seed = 1, 300 do
+            local built = Presets.Build(id, { rng = lcg(seed * 3 + 1), twiggy = seed % 2 == 0, twiggytree_active = seed % 2 == 0 })
+            local dressing = 0
             for _, it in ipairs(built.items) do
                 local d = dist(it, { x = 0, z = 0 })
-                if (it.decor or it.plant) and d <= Presets.VERGE[2] + EPS then near = true end
-                if it.decor and d <= Presets.VERGE[2] + EPS then
-                    -- By the stone means on the light's side of it, clear of the wood floor.
-                    ok(d >= Presets.VERGE[1] - EPS or frame(built.D, it) > -built.D + Presets.VERGE[1], id .. " " .. it.prefab .. " on the wood floor")
-                    ok((it.x + it.z) * SQ >= d * 0.5 - EPS, id .. " " .. it.prefab .. " behind the stone, seed " .. seed)
+                if it.decor then
+                    dressing = dressing + 1
+                    ok(math.max(math.abs(it.x), math.abs(it.z)) >= Presets.WOOD - EPS, id .. " " .. it.prefab .. " on the wood floor, seed " .. seed)
+                    ok(d <= (it.prefab == "rabbithouse" and 12.1 or 9.5), id .. " " .. it.prefab .. " " .. d .. " from the stone")
                 end
             end
-            if near then dressed = dressed + 1 end
-            -- Shrine trees stand at the wood floor's corner; shafts start within 8.
-            local edge = math.huge
-            for _, it in ipairs(built.items) do
-                if it.anchor then edge = math.min(edge, dist(it, { x = 0, z = 0 }) - R[it.prefab]) end
-            end
-            if id:find("^shrine") then ok(edge <= 6 + EPS, id .. " trees " .. edge .. " out") end
-            if id:find("^meadow") or id == "fumarole_oasis" then ok(edge <= 8 + EPS, id .. " shaft " .. edge .. " out") end
+            ok(dressing >= 2, id .. " has " .. dressing .. " pieces of dressing, seed " .. seed)
         end
-        ok(dressed >= total * 0.98, id .. " bare around the stone in " .. (total - dressed) .. " builds")
     end
 end)
 
@@ -426,62 +416,51 @@ test("presets: the torch plants are scattered all around the stone", function()
             end
             local n = 0
             for _ in pairs(quad) do n = n + 1 end
-            -- The village's beds hold 2 of its torches, so at a roll of 3 only 4 plants are left to scatter.
-            ok(n >= (id == "meadow_village" and 2 or 3), id .. " plants in " .. n .. " quarters only, seed " .. seed)
+            -- The village's beds hold 2 of its torches, so at a roll of 3 only the lit plants are left.
+            ok(n >= (id == "meadow_village" and 1 or 3), id .. " plants in " .. n .. " quarters only, seed " .. seed)
             if n == 4 then all_round = all_round + 1 end
         end
-        ok(all_round >= total * (id == "meadow_village" and 0.5 or 0.8), id .. " plants on every side in only " .. all_round .. " builds")
+        ok(id == "meadow_village" or all_round >= total * 0.8, id .. " plants on every side in only " .. all_round .. " builds")
     end
 end)
 
-test("presets: the village is two beds under the beam, a path between them and one hutch behind", function()
+test("presets: the village is two beds beside the stone, a path between them and one hutch beyond", function()
     for seed = 1, 500 do
-        local built = Presets.Build("meadow_village", { rng = lcg(seed) })
-        local hutches = 0
+        local built = Presets.Build("meadow_village", { rng = lcg(seed), twiggy = seed % 2 == 0, twiggytree_active = seed % 2 == 0 })
+        local hutches, bed = 0, {}
         for _, it in ipairs(built.items) do
-            local a, b = frame(built.D, it)
+            local a, b = frame(0, it)
             if it.prefab == "rabbithouse" then
                 hutches = hutches + 1
-                ok(dist(it, { x = 0, z = 0 }) >= 16, "hutch " .. dist(it, { x = 0, z = 0 }) .. " from the stone, seed " .. seed)
-                ok(math.sqrt(a * a + b * b) >= R.cavelight + 1 and a > 0, "hutch in the beam")
-            elseif it.lit then
-                ok(math.abs(b) >= 0.7, "plant on the path, seed " .. seed)
+                ok(a >= 11 and math.abs(b) < 1.5, "hutch off the end of the path")
+            elseif it.bed then
+                bed[it.prefab] = (bed[it.prefab] or 0) + 1
+                ok(math.abs(b) >= 0.7 and a > 6.5 and a < 8.5, "bed plant out of place, seed " .. seed)
                 ok((b < 0) == (it.prefab == "grass"), it.prefab .. " in the wrong bed")
+            elseif it.decor then
+                ok(not (a >= 0 and a < 11 and math.abs(b) < 1.5), it.prefab .. " on the path to the hutch, seed " .. seed)
             end
         end
         eq(hutches, 1, "hutches, seed " .. seed)
-        local twiggy = Presets.Build("meadow_village", { rng = lcg(seed), twiggy = true, twiggytree_active = true })
-        for _, it in ipairs(twiggy.items) do
-            local a, b = frame(twiggy.D, it)
-            if it.decor and it.prefab ~= "rabbithouse" then
-                ok(not (a >= 0 and a < 5.5 and math.abs(b) < 1.5), it.prefab .. " on the path to the hutch, seed " .. seed)
-            end
+        eq(bed.grass, 4, "grass in the bed")
+        eq(bed.sapling or bed.twigs, 4, "saplings or twigs in the bed")
+        local compact = Presets.Build("meadow_village", { rng = lcg(seed), compact = true })
+        for _, it in ipairs(compact.items) do
+            ok(it.prefab ~= "rabbithouse" and not it.bed, "the compact form has a " .. (it.bed and "bed" or "hutch"))
         end
-        eq(count_of("meadow_village", { rng = lcg(seed), compact = true }, "rabbithouse"), 0, "hutch in the compact form")
     end
     for _, id in ipairs(IDS) do
         if id ~= "meadow_village" then eq(count_of(id, { rng = lcg(5) }, "rabbithouse"), 0, id .. " has a hutch") end
     end
 end)
 
-test("presets: oasis withered flowers sit within 3 of the beam, on its far half", function()
+test("presets: oasis withered flowers sit at the beam's edge, off the wood floor", function()
     for seed = 1, 2000 do
         local built = Presets.Build("fumarole_oasis", { rng = lcg(seed) })
         for _, it in ipairs(built.items) do
             if it.prefab == "flower_cave_withered" then
-                local a, b = frame(built.D, it)
-                ok(math.sqrt(a * a + b * b) <= 3 + EPS and a > 0, "withered flower at " .. a .. "," .. b .. " seed " .. seed)
-            end
-        end
-    end
-end)
-
-test("presets: decor stays out of the lane over many builds", function()
-    for _, id in ipairs(IDS) do
-        for seed = 1, 1000 do
-            local built = Presets.Build(id, { rng = lcg(seed * 3 + 7) })
-            for _, it in ipairs(built.items) do
-                if it.decor then ok(not in_lane(built.D, it), id .. " " .. it.prefab .. " in the lane, seed " .. seed) end
+                local d = dist(it, { x = 0, z = 0 })
+                ok(d <= 5.4 + EPS and math.max(math.abs(it.x), math.abs(it.z)) >= Presets.WOOD - EPS, "withered flower " .. d .. " out, seed " .. seed)
             end
         end
     end
