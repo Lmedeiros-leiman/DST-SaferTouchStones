@@ -35,6 +35,47 @@ local function dist(p, q) return math.sqrt((p.x - q.x) ^ 2 + (p.z - q.z) ^ 2) en
 local EPS = 1e-6
 
 -------------------------------------------------------------------------------
+-- Feature 3: no tentacles around the stone
+
+local Clear = require("safertouchstones/clear")
+
+local function tentacle(x, z)
+    local t = { x = x, z = z }
+    t.Transform = {
+        GetWorldPosition = function() return t.x, 0, t.z end,
+        SetPosition = function(_, nx, _, nz) t.x, t.z = nx, nz end,
+    }
+    t.Remove = function() t.removed = true end
+    return t
+end
+
+test("clear: tentacles inside the circle go straight out to the ring; others stay", function()
+    local stone = { x = 100, z = -40 }
+    local near, edge, far = tentacle(103, -36), tentacle(100, -40), tentacle(100 + Clear.RADIUS, -40)
+    local moved, removed = Clear.Run(stone.x, stone.z, { near, edge, far }, function() return true end)
+    eq(moved, 2, "moved") eq(removed, 0, "removed")
+    local ring = Clear.RADIUS + Clear.MARGIN
+    ok(math.abs(dist(near, stone) - ring) < EPS, "near one not on the ring")
+    ok(math.abs((near.x - 100) / ring - 0.6) < EPS and math.abs((near.z + 40) / ring - 0.8) < EPS, "bearing changed")
+    ok(math.abs(dist(edge, stone) - ring) < EPS, "one on the stone not on the ring")
+    eq(far.x, 100 + Clear.RADIUS, "one on the edge moved")
+    -- a second run finds nothing to do
+    moved, removed = Clear.Run(stone.x, stone.z, { near, edge, far }, function() return true end)
+    eq(moved + removed, 0, "second run")
+end)
+
+test("clear: off-ground spots are skipped for the nearest ground on the ring; none means removal", function()
+    local t = tentacle(5, 0)
+    Clear.Run(0, 0, { t }, function(x, z) return x < 0 end) -- only the far half is ground
+    ok(not t.removed and t.x < 0, "not moved onto ground")
+    ok(math.abs(dist(t, { x = 0, z = 0 }) - (Clear.RADIUS + Clear.MARGIN)) < EPS, "not on the ring")
+    local lost = tentacle(5, 0)
+    local moved, removed = Clear.Run(0, 0, { lost }, function() return false end)
+    eq(moved, 0, "moved") eq(removed, 1, "removed")
+    ok(lost.removed, "kept with nowhere to go")
+end)
+
+-------------------------------------------------------------------------------
 -- Feature 1: Charlie waits for the wake-up
 
 local Hold = require("safertouchstones/hold")

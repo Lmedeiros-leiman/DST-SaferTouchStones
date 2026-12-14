@@ -24,8 +24,8 @@ Darkness is the target. Creatures near the stone can be waited out, and hunger i
 
 | Question | Decision |
 |---|---|
-| Approach | One runtime fix (Charlie's timer waits for the wake-up) plus world generation. The stone itself looks and behaves as in vanilla: no glow, no loot change, no immunity once the player can move. |
-| Threat | Darkness. No help against creatures or hunger. |
+| Approach | Two runtime fixes (Charlie's timer waits for the wake-up; tentacles are moved away from the stone) plus world generation. The stone itself looks and behaves as in vanilla: no glow, no loot change, no immunity once the player can move. |
+| Threat | Darkness. No help against hunger or creatures, with one exception: tentacles, which can't be seen or walked away from in the dark, are moved out of the stone's circle. |
 | Shards | Caves only. Surface stones stay vanilla. |
 | Repo | Its own repo. |
 | Light | One source per stone: one light shaft, three mushroom trees, or 3 or 4 Light Flowers with one small mushroom tree that keeps them lit. Next to the stone, never on top of it: the revive spot itself stays dark. The light is there so the player can reach the plants and work in it. |
@@ -125,6 +125,15 @@ Every preset has:
 
 The worst-case guarantee assumes open ground. Spider web slows a player to 60% (`player_common_extensions.lua:22-29`). The layout's reserved square keeps room spawns out of the lane [INFERENCE, check in a test world], but a spider den placed nearby later can spread web into it.
 
+### Feature 3: no tentacles nearby
+
+Swamp rooms scatter tentacles on their own, and some land in or next to a stone's scene: the first test world had two, 12 and 14 units from a swamp stone. A tentacle is hidden until it strikes and reaches 4 units (`tuning.lua`, `TENTACLE_ATTACK_DIST`).
+
+- When a Caves world loads, every `tentacle` within **16 units** of a Touch Stone is moved straight out, along its own bearing from the stone, to 17 units. 16 is the far edge of the widest lit area (12) plus the tentacle's reach.
+- If that point is not ground, or lies within 16 units of another Touch Stone, the 17-unit ring is searched in 15° steps to both sides, nearest first. A tentacle with no ground anywhere on the ring is removed.
+- It is a runtime step, not world generation, so it also works on worlds made before the mod. Tentacles never move, so after the first load there is nothing left to do.
+- Only the `tentacle` prefab. Big Tentacles (`tentacle_pillar`) stay where they are: they are visible, and they are one end of a tunnel.
+
 ### What makes it one scene
 
 The first version put the light 6 to 10 units out, every plant in a tight disc inside it, and nothing else: in game that is a stone, bare cave floor, and a clump. The rework follows these rules.
@@ -212,6 +221,7 @@ One server option per feature:
 - **Charlie waits for wake-up** (`charlie_waits`): on (default) / off.
 - **Wake-up leeway** (`wakeup_leeway`): 0 / 0.2 (default) / 0.5 / 1 s.
 - **Lucky surroundings** (`surroundings`): on (default) / off. Takes effect at world generation only.
+- **No tentacles nearby** (`clear_tentacles`): on (default) / off.
 - **Match biome** (`match_biome`): on (default) / off: any preset except the two biome variants and the Fumarole Oasis, same weights.
 
 ## Links
@@ -224,4 +234,4 @@ None.
 2. In-game checks before release: wake-up animation length, the real lit radius of each light (the light threshold is .075 and falloff .3 to .6, so the lit circle is likely below nominal), and that a `mushtree_small` keeps its bulbs lit.
 3. Fumarole Oasis looks. It is the one preset whose grass and saplings don't grow in its biome (vent rooms hold vent rocks, rock trees, withered ferns and withered Light Flowers, `map/rooms/cave/vents.lua`). The withered rim is there to make it read as a pocket that survived. Check in a test world whether it looks natural enough.
 4. The reworked scenes haven't been seen in game. Check that each reads as one place: that the turf patch looks grown and not like a painted square (tiles are 4 units, so the blob is coarse), that fungus turf under a shrine suits rocky and mud caves, and that the trees at the wood floor's corner leave the stone itself dark.
-5. Creatures in the scene. The first test world had 2 tentacles 12 and 14 units from a swamp stone. A tentacle reaches 4 units (`tuning.lua`, `TENTACLE_ATTACK_DIST`), so it matters only next to the lane or the plants. Whether room spawns can land inside the reserved square is the same unknown as in question 1. The "no help against creatures" decision stands until that is checked.
+5. Other creatures in the scene. Tentacles are handled (feature 3). Spider dens, Big Tentacles and anything else a room spawns next to the stone are not; whether room spawns can land inside the reserved square is the same unknown as in question 1.
