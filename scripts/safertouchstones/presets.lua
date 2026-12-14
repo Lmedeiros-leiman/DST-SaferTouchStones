@@ -9,9 +9,9 @@
 -- a along u (positive = far side, away from the stone), b along
 -- v = (-1, 1)/sqrt(2). The stone sits at a = -D.
 --
--- One scene, not a stone and a patch: the torch plants every revive can count
--- on (3 torches' worth) grow in the light, the extra ones and some dressing
--- grow by the stone, and Cover() describes a turf blob under all of it.
+-- One scene, not a stone and a patch: the torch plants are scattered in a ring
+-- all around the stone. One torch's worth of them grows on the light's side,
+-- where the light reaches; Cover() describes a turf blob under all of it.
 
 local Presets = {}
 
@@ -20,10 +20,13 @@ Presets.EDGE_BAND = 0.8    -- a plant this far past the light's edge is still a 
 Presets.FLOOR = 6          -- no shaft or bulb light reaches closer than this to the stone
 Presets.TREE_FLOOR = 4.5   -- mushroom trees (radius 1 to 1.5) may stand at the wood patch's corner
 Presets.VERGE = { 6, 8 }   -- extra plants and dressing grow this far from the stone
-Presets.LIT_TORCHES = 3    -- this many torches' worth of plants always grow in the light
+Presets.RING = { 4.6, 8.5 } -- torch plants grow around the stone: outside this half-square (the wood floor and pig heads), within this radius
+Presets.RING_SPACING = 2   -- minimum distance between two scattered plants
+Presets.LIT_TORCHES = 1    -- this many torches' worth of plants always grow in the light
 Presets.PIGHEAD = 4
 Presets.TORCHES = { { 3, 40 }, { 4, 40 }, { 5, 20 } }
 Presets.COMPACT_TORCHES = 3
+Presets.COMPACT_RING = 6.5 -- the compact form's ring radius
 
 local SQ = math.sqrt(0.5)
 local TRUNK = 0.6          -- plants keep this far from a mushroom tree's trunk
@@ -93,6 +96,7 @@ local function around(trunks, R)
 end
 
 local function sample(rng, reg)
+    if reg.draw ~= nil then return reg.draw(rng) end
     local r = reg.R * math.sqrt(rng())
     local th = rng() * 2 * math.pi
     return reg.a0 + r * math.cos(th), reg.b0 + r * math.sin(th)
@@ -111,11 +115,12 @@ local function place_plants(rng, jobs)
                     local a, b = sample(rng, job[3])
                     if job[3].ok(a, b) then
                         local free = true
+                        local gap = job.spacing or Presets.SPACING
                         for _, p in ipairs(placed) do
-                            if dist(a, b, p.a, p.b) < Presets.SPACING then free = false break end
+                            if dist(a, b, p.a, p.b) < math.min(gap, p.spacing) then free = false break end
                         end
                         if free then
-                            placed[#placed + 1] = { prefab = job[1], a = a, b = b, plant = true, lit = job.lit }
+                            placed[#placed + 1] = { prefab = job[1], a = a, b = b, plant = true, lit = job.lit, spacing = gap }
                             done = true
                             break
                         end
@@ -258,6 +263,23 @@ local function verge(ctx)
     end)
 end
 
+-- Around the stone, every direction: clear of the wood floor and pig heads
+-- and of the lights' trunks. Grass and saplings don't block the way, so the
+-- lane is not kept clear of them.
+local function ring(ctx)
+    local lo, hi = Presets.RING[1], ctx.opts.compact and Presets.COMPACT_RING or Presets.RING[2]
+    return region(-ctx.D, 0, hi, function(a, b)
+        local s = a + ctx.D
+        if s * s + b * b > hi * hi then return false end
+        -- Layout axes: x = (s - b) / sqrt 2, z = (s + b) / sqrt 2.
+        if math.max(math.abs(s - b), math.abs(s + b)) * SQ < lo then return false end
+        for _, l in ipairs(ctx.lights) do
+            if not is_shaft(l[1]) and dist(a, b, l[2], l[3]) < TRUNK then return false end
+        end
+        return true
+    end)
+end
+
 -- Decor spots.
 local function at_verge(rng, ctx)
     local reg = verge(ctx)
@@ -287,7 +309,7 @@ Presets.ALL = P
 -- game's own GrassySinkhole and EvergreenSinkhole set pieces.
 local function meadow(def)
     def.lights = shaft("cavelight")
-    def.plants = disc(4.5)
+    def.plants = disc(5.6) -- the beam and its edge band; Build keeps the part inside the ring
     def.compact_lights = shaft("cavelight_small")
     def.compact_plants = disc(3.3)
     def.edge = { Presets.FLOOR, 7.5 }
@@ -334,7 +356,7 @@ P.fumarole_oasis = meadow({
 -- characters and anyone carrying meat, so a hutch goes only where hutches
 -- already are. The hutch stands just past the beam, 17 units or more from the
 -- stone.
-local BED_ROWS, BED_COLS, BED_JITTER = { 0.8, 2.0 }, { 0.9, 2.0, 3.1 }, 0.12
+local BED_ROWS, BED_COLS, BED_JITTER = { 0.8, 2.0 }, { 0.9, 2.0 }, 0.12
 local function garden(n)
     local jobs = {}
     for _, bed in ipairs({ { -1, "grass" }, { 1, "sapling" } }) do
@@ -360,6 +382,8 @@ P.meadow_village = meadow({
     },
 })
 P.meadow_village.plants = garden
+P.meadow_village.own_lit = true -- the beds stay whole under the beam,
+P.meadow_village.lit_torches = 2 -- 2 torches' worth; the rest go around the stone
 P.meadow_village.path = 5.5 -- decor keeps off the path this far past the beam's centre; the hutch stands beyond
 
 -- Shrine: mushroom trees at the corner of the stone's wood floor, the stone
@@ -392,6 +416,7 @@ P.bulb_bed = {
     plants = bulb_plants,
     edge = { Presets.FLOOR, Presets.FLOOR }, -- the bulbs' floor sets the distance
     turf = { "FUNGUSGREEN" },
+    own_lit = true, -- its lit plants stay within the small tree's own light, wherever the ring ends
     decor = {
         FERNS,
         { "cave_fern", 3, at_arc(2.9, 3.4, math.rad(150)) },
@@ -460,7 +485,8 @@ function Presets.Build(id, opts)
     if opts.compact then torches = Presets.COMPACT_TORCHES end
     torches = torches or Presets.RollTorches(rng)
     local n = 2 * torches
-    local lit = math.min(n, 2 * Presets.LIT_TORCHES)
+    local own_lit = def.own_lit and not (def.lit_torches and opts.compact)
+    local lit = math.min(n, 2 * (own_lit and def.lit_torches or Presets.LIT_TORCHES))
 
     local lights = (opts.compact and def.compact_lights or def.lights)(rng)
     local edge = def.edge[1]
@@ -473,10 +499,25 @@ function Presets.Build(id, opts)
 
     local jobs = (opts.compact and def.compact_plants or def.plants)(lit, ctx)
     local lit_jobs = #jobs
-    if n > lit then
-        local reg = verge(ctx)
-        jobs[#jobs + 1] = { "grass", n - lit, reg }
-        jobs[#jobs + 1] = { "sapling", n - lit, reg }
+    local around_stone = ring(ctx)
+    if not own_lit then
+        -- The lit plants belong to the ring too: where it meets the light.
+        for _, job in ipairs(jobs) do
+            local reg = job[3]
+            job[3] = region(reg.a0, reg.b0, reg.R, function(a, b) return reg.ok(a, b) and around_stone.ok(a, b) end)
+        end
+    end
+    -- The rest: one plant per slice of the circle, grass and saplings in
+    -- turn, so every side of the stone gets some.
+    local slices, turn = 2 * (n - lit), rng() * 2 * math.pi
+    for i = 1, slices do
+        local from, width = turn + (i - 1) * 2 * math.pi / slices, 2 * math.pi / slices
+        local slice = region(around_stone.a0, around_stone.b0, around_stone.R, around_stone.ok)
+        slice.draw = function(rng)
+            local th, r = from + rng() * width, rand(rng, Presets.RING[1], around_stone.R)
+            return r * math.cos(th) - D, r * math.sin(th)
+        end
+        jobs[#jobs + 1] = { i % 2 == 1 and "grass" or "sapling", 1, slice, spacing = Presets.RING_SPACING }
     end
     for i, job in ipairs(jobs) do job.lit = i <= lit_jobs end
     local plants = place_plants(rng, jobs)
@@ -563,13 +604,15 @@ function Presets.Build(id, opts)
         end
     end
 
-    -- The turf blob: a tapered band from the stone to the light. Negative
+    -- The turf blob: a disc under the ring of plants, joined to a tapered
+    -- band from the stone to the light. Negative
     -- inside; the value is the distance to its edge, in world units.
     local R0, R1 = 5.5, math.max(reach, 2) + 2
     local L = D * SQ
+    local Rs = (opts.compact and Presets.COMPACT_RING or Presets.RING[2]) + 0.5
     local function Cover(x, z)
         local t = math.max(0, math.min(1, (x * L + z * L) / (D * D)))
-        return dist(x, z, t * L, t * L) - (R0 + (R1 - R0) * t)
+        return math.min(dist(x, z, t * L, t * L) - (R0 + (R1 - R0) * t), dist(x, z, 0, 0) - Rs)
     end
 
     return { items = items, D = D, torches = torches, lights = lights, turf = def.turf, Cover = Cover }

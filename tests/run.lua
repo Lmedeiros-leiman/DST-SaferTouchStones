@@ -238,20 +238,23 @@ local function check_build(id, opts, label)
     end
     local t = built.torches
     local stone = { x = 0, z = 0 }
+    -- One torch's worth in the light; the village's full form keeps two in its beds.
+    local LIT = (id == "meadow_village" and not opts.compact) and 4 or 2
+    local ring_hi = opts.compact and Presets.COMPACT_RING or Presets.RING[2]
 
     eq(by.resurrectionstone, 1, label .. " stones")
     eq(by.pighead, 4, label .. " pig heads")
     eq(by.grass, 2 * t, label .. " grass")
-    eq(lit_by.grass, 6, label .. " grass in the light")
+    eq(lit_by.grass, LIT, label .. " grass in the light")
     if opts.twiggy then
         local twigs = math.floor(2 * t * (opts.sapling_mult or 1) + 0.5)
         eq(by.sapling, nil, label .. " saplings in a twiggy world")
         eq(by.twigs or 0, twigs, label .. " loose twigs")
-        eq(lit_by.twigs or 0, math.min(6, twigs), label .. " loose twigs in the light")
+        eq(lit_by.twigs or 0, math.min(LIT, twigs), label .. " loose twigs in the light")
         if opts.twiggytree_active and not opts.compact then ok((by.twiggytree or 0) >= 1, label .. " no twiggy tree") end
     else
         eq(by.sapling, 2 * t, label .. " saplings")
-        eq(lit_by.sapling, 6, label .. " saplings in the light")
+        eq(lit_by.sapling, LIT, label .. " saplings in the light")
         eq(by.twigs, nil, label .. " loose twigs in a sapling world")
     end
     if opts.compact then
@@ -299,14 +302,19 @@ local function check_build(id, opts, label)
             ok(covered, label .. " plant " .. p.prefab .. " out of reach")
             ok(built.Cover(p.x, p.z) < 0, label .. " lit plant off the turf")
         else
+            -- Scattered around the stone: off the wood floor, inside the ring, on the turf.
             local d = dist(p, stone)
-            ok(d >= Presets.VERGE[1] - EPS and d <= Presets.VERGE[2] + EPS, label .. " stray plant " .. d .. " from the stone")
-            ok(not in_lane(D, p), label .. " stray plant in the lane")
+            ok(d <= ring_hi + EPS, label .. " scattered plant " .. d .. " from the stone")
+            ok(math.max(math.abs(p.x), math.abs(p.z)) >= Presets.RING[1] - EPS, label .. " scattered plant on the wood floor")
+            ok(built.Cover(p.x, p.z) < 0, label .. " scattered plant off the turf")
+            for _, q in ipairs(plants) do
+                if q ~= p and not q.lit then ok(dist(p, q) >= Presets.RING_SPACING - EPS, label .. " scattered plants bunched") end
+            end
         end
     end
     ok(built.Cover(0, 0) < 0, label .. " stone off the turf")
     if bulbs then
-        -- 2 torches' worth inside the tree's own light, lit while every bulb recharges.
+        -- The lit torch's worth sits inside the tree's own light, lit while every bulb recharges.
         local tree
         for _, l in ipairs(lights) do if l.prefab == "mushtree_small" then tree = l end end
         local g, s = 0, 0
@@ -315,7 +323,7 @@ local function check_build(id, opts, label)
                 if p.prefab == "grass" then g = g + 1 else s = s + 1 end
             end
         end
-        ok(g >= 4 and s >= math.min(4, by.twigs or by.sapling or 0), label .. " core plants " .. g .. "/" .. s)
+        ok(g >= 2 and s >= math.min(2, by.twigs or by.sapling or 0), label .. " core plants " .. g .. "/" .. s)
     end
 
     -- Blockers keep 1 unit from plants; decor stays out of the lane.
@@ -388,7 +396,7 @@ test("presets: the scene is one place: dressing by the stone, the light within r
             for _, it in ipairs(built.items) do
                 local d = dist(it, { x = 0, z = 0 })
                 if (it.decor or it.plant) and d <= Presets.VERGE[2] + EPS then near = true end
-                if (it.decor or (it.plant and not it.lit)) and d <= Presets.VERGE[2] + EPS then
+                if it.decor and d <= Presets.VERGE[2] + EPS then
                     -- By the stone means on the light's side of it, clear of the wood floor.
                     ok(d >= Presets.VERGE[1] - EPS or frame(built.D, it) > -built.D + Presets.VERGE[1], id .. " " .. it.prefab .. " on the wood floor")
                     ok((it.x + it.z) * SQ >= d * 0.5 - EPS, id .. " " .. it.prefab .. " behind the stone, seed " .. seed)
@@ -404,6 +412,25 @@ test("presets: the scene is one place: dressing by the stone, the light within r
             if id:find("^meadow") or id == "fumarole_oasis" then ok(edge <= 8 + EPS, id .. " shaft " .. edge .. " out") end
         end
         ok(dressed >= total * 0.98, id .. " bare around the stone in " .. (total - dressed) .. " builds")
+    end
+end)
+
+test("presets: the torch plants are scattered all around the stone", function()
+    for _, id in ipairs(IDS) do
+        local all_round, total = 0, 300
+        for seed = 1, total do
+            local built = Presets.Build(id, { rng = lcg(seed * 5 + 2) })
+            local quad = {}
+            for _, it in ipairs(built.items) do
+                if it.plant then quad[(it.x >= 0 and 1 or 0) + (it.z >= 0 and 2 or 0)] = true end
+            end
+            local n = 0
+            for _ in pairs(quad) do n = n + 1 end
+            -- The village's beds hold 2 of its torches, so at a roll of 3 only 4 plants are left to scatter.
+            ok(n >= (id == "meadow_village" and 2 or 3), id .. " plants in " .. n .. " quarters only, seed " .. seed)
+            if n == 4 then all_round = all_round + 1 end
+        end
+        ok(all_round >= total * (id == "meadow_village" and 0.5 or 0.8), id .. " plants on every side in only " .. all_round .. " builds")
     end
 end)
 
