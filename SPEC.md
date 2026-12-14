@@ -29,7 +29,7 @@ Darkness is the target. Creatures near the stone can be waited out, and hunger i
 | Shards | Caves only. Surface stones stay vanilla. |
 | Repo | Its own repo. |
 | Light | One source per stone, on the stone: a light shaft that falls on the stone itself, or mushroom trees at the corners of its wood floor (a tree can't stand on the stone), or 3 or 4 Light Flowers with one small mushroom tree that keeps them lit. The player wakes up in or next to the light. This reverses the first design, which kept the light 6 units or more away so the stone looked vanilla; in game that read as a stone with a patch dropped beside it. |
-| Torch plants | Grass tufts and saplings only. They are scattered in a ring all around the stone, not planted in a patch: 1 torch's worth on the light's side, where the light reaches, the rest one per slice of the circle so every side gets some. Random amount per stone: 3 to 5 torches' worth, weighted 3 (40%), 4 (40%), 5 (20%); that is 6 to 10 tufts and as many saplings. A torch burns 75 s in vanilla (`TORCH_FUEL = night_time * 1.25`), so 3 torches cover two players revived together with a spare, and the cap at 5 keeps the patch from reading as a farm. |
+| Torch plants | Grass tufts and saplings only. They are scattered around the stone in small irregular groups, not planted in a patch or a ring: 1 torch's worth where the light reaches, the rest in tufts and pairs at varied distances, on more than one side. Random amount per stone: 3 to 5 torches' worth, weighted 3 (40%), 4 (40%), 5 (20%); that is 6 to 10 tufts and as many saplings. A torch burns 75 s in vanilla (`TORCH_FUEL = night_time * 1.25`), so 3 torches cover two players revived together with a spare, and the cap at 5 keeps the patch from reading as a farm. |
 | Existing worlds | New worlds only. On an existing world the surroundings feature does nothing, and the mod's description says so. The Charlie fix works on any world. |
 | Twigs in twiggy worlds | The loose twigs placed at generation are a one-time supply of t torches. Afterwards an unchopped twiggy tree drops a twig without an axe when it cycles back to short (`prefabs/evergreens.lua:217-234`, at most 2 loose twigs within 8 units), so the stone keeps a slow axe-free trickle. |
 | Dark nights | Accepted. Light shafts give no light at cave night; a ghost can wait for cave day before reviving. |
@@ -103,7 +103,7 @@ In a Caves level, the mod wraps `Level:ChooseSetPieces` (the global class `GLOBA
 
 **A preset never costs a stone.** If a preset layout fails to place, the mod places the vanilla `ResurrectionStone` layout in the same node instead. Set pieces reach placement through `obj_layout.Convert` (`map/graphnode.lua:268`), which calls the file-local `ReserveAndPlaceLayout`; neither reports failure except by a print (`map/object_layout.lua:484`). So the mod wraps `Convert` on the module table and checks the result, not the attempt: success means a `resurrectionstone` entity was added to the node's output. Counting calls isn't enough, because `Node:AddEntity` drops entities on non-land tiles after the call (`map/graphnode.lua:238-244`). On failure it calls `Convert` again with the next step of the fallback. Wrapping the exported `ReserveAndPlaceLayout` field would do nothing.
 
-**Tight spots get a compact version first.** Each preset also has a compact layout: 3 torches' worth of plants in a smaller ring (6.5 units) and no decor. The shrines drop their third tree and keep two at opposite corners. A full layout reserves a 6×6 tile square (5×5 in about one build in four); every compact layout fits 4×4. The fallback order is full preset → compact preset, tried only when its square is smaller → vanilla stone. `ReserveSpace` reserves the whole square or nothing (`map/object_layout.lua:416`), but single entities that land on non-land tiles are still dropped (`map/graphnode.lua:238-244`, `map/forest_map.lua:891-901`), so a placed preset can lose a plant or two at a cliff edge.
+**Tight spots get a compact version first.** Each preset also has a compact layout: 3 torches' worth of plants within 6.5 units and no decor. The shrines drop their third tree and keep two at opposite corners. A full layout reserves a 6×6 tile square (5×5 in about one build in ten); every compact layout fits 4×4. The fallback order is full preset → compact preset, tried only when its square is smaller → vanilla stone. `ReserveSpace` reserves the whole square or nothing (`map/object_layout.lua:416`), but single entities that land on non-land tiles are still dropped (`map/graphnode.lua:238-244`, `map/forest_map.lua:891-901`), so a placed preset can lose a plant or two at a cliff edge.
 
 **World settings win.** A preset leaves the biome lists before the pick if its light is set low: mushroom trees or light flowers at rare, uncommon or never, or sinkhole lights at never. A list left empty falls back to the "any other task" list, then to the vanilla stone; rocky and bat-cave tasks skip the shaft in that fallback and go straight to the vanilla stone. Grass and sapling settings below default trim plants as vanilla does, even under 3 torches.
 
@@ -135,15 +135,15 @@ The first version put the light 6 to 10 units out, every plant in a tight disc i
 
 - **Everything is centred on the stone.** The light is on it and the plants and dressing ring it.
 - **The biome's floor stays.** Only the stone's wood floor is painted. The plants, light and dressing carry the scene.
-- **The plants ring the stone.** Torch plants grow within 8.5 units of the stone (6.5 in the compact form), off the wood floor and clear of the pig heads, in every direction. Apart from the lit torch's worth, the circle is cut into as many slices as there are plants left, turned at random, and each slice gets one plant, grass and saplings in turn, at least 2 units apart. Most are unlit in a tree scene: after the first torch the player walks the ring. In a shaft scene the beam (radius 5) covers the ring's inner edge.
-- **Dressing rings it too.** The preset's ferns, reeds, bones, stalagmites and trees stand 5 to 9 units from the stone, in any direction.
+- **The plants grow as the cave grows them.** Torch plants stand within 10.5 units of the stone (6.5 in the compact form), off the wood floor and clear of the pig heads. Apart from the lit torch's worth, grass grows in tufts of 2 or 3 and saplings alone or in pairs; each group gets a random direction and distance (even over the area, centres at least 3 apart), and its plants stand within 1.3 of its centre. The only rule on direction is that the groups don't all fall on one side. An earlier version put one plant per slice of the circle in a band 4 units wide; in game that read as a planted ring (playtest, 2026-12-13). Most plants are unlit in a tree scene: after the first torch the player walks out to them.
+- **Dressing is scattered too.** The preset's ferns, reeds, bones, stalagmites and trees stand 5 to 10.5 units from the stone, in any direction.
 
 ### Shared layout rules
 
 - **Axes.** The pig heads stand on the layout's axes, 4 units out; the wood floor's corners are on the diagonals. Mushroom trees take the corners.
 - **Nothing on the wood floor.** Plants and decor keep outside a square 4.6 units from the stone each way, which holds the wood floor and the pig heads. Lights are the exception: the shaft is on the stone and the trees overlap the floor's corners.
 - **Picking at the edge is safe.** Entering light stops Charlie; leaving it starts a fresh 5 to 10 s timer. Grass and saplings take a 1 s long action to pick (`SGwilson.lua`, `dolongaction`). A plant up to about 0.8 units past the light's edge is still a safe pick.
-- **Spacing.** Lit plants at least 0.75 apart, scattered plants at least 2, placed at random and retried until every plant fits. The village's garden beds are the one lattice.
+- **Spacing.** Plants at least 0.75 apart, placed at random and retried until every plant fits. The village's garden beds are the one lattice.
 - **Placed grass is safe.** Only transplanted grass can turn into grass gekkos (`prefabs/grass.lua:163-176`).
 - **Blockers.** Rocks and stalagmites have a collision radius of 1, so they keep 1 unit clear of every plant.
 - **Decor is optional.** Each decor piece looks for a free spot; if there is none it is left out. Plants and lights are never left out.
@@ -153,7 +153,7 @@ The first version put the light 6 to 10 units out, every plant in a tight disc i
 
 Three templates, each with biome variants. t = torches rolled (3 to 5); every preset places 2t grass tufts and 2t saplings, 2 of each in the light and the rest around the stone.
 
-| Template | Preset | Light | Dressing, 5 to 9 units from the stone | Lit at cave night | Weight |
+| Template | Preset | Light | Dressing, 5 to 10.5 units from the stone | Lit at cave night | Weight |
 |---|---|---|---|---|---|
 | Meadow | `meadow` | `cavelight` (r 5) on the stone | 3 to 6 `cave_fern`, 1 `evergreen` or `twiggytree` | no (full moon yes) | 1 |
 | | `meadow_forest` | `cavelight` on the stone | 3 to 6 `cave_fern`, 2 to 3 `evergreen` or `twiggytree` | no (full moon yes) | 1 |

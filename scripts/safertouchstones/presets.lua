@@ -5,8 +5,8 @@
 --
 -- The scene is centred on the stone. The light is on it: a light shaft falls
 -- on the stone itself; mushroom trees, which can't stand on it, stand at the
--- corners of its wood floor. The torch plants are scattered in a ring all
--- around, one torch's worth of them where the light reaches. No ground is
+-- corners of its wood floor. The torch plants are scattered in small groups
+-- all around, one torch's worth of them where the light reaches. No ground is
 -- painted but the stone's own wood floor: the biome's floor stays.
 --
 -- Shapes are written in a frame turned 45 degrees from the layout's axes:
@@ -19,9 +19,10 @@ local Presets = {}
 Presets.SPACING = 0.75     -- minimum distance between two torch plants
 Presets.EDGE_BAND = 0.8    -- a plant this far past the light's edge is still a safe pick
 Presets.WOOD = 4.6         -- plants and decor keep outside this half-square: the wood floor and pig heads
-Presets.RING = 8.5         -- torch plants grow within this radius of the stone
+Presets.RING = 10.5         -- torch plants grow within this radius of the stone
 Presets.COMPACT_RING = 6.5 -- the compact form's ring radius
-Presets.RING_SPACING = 2   -- minimum distance between two scattered plants
+Presets.GROUP_GAP = 3      -- minimum distance between the centres of two plant groups
+Presets.GROUP_SPREAD = 1.3 -- a group's plants stand within this of its centre
 Presets.LIT_TORCHES = 1    -- this many torches' worth of plants always grow in the light
 Presets.CORNER = { 5.3, 5.7 } -- mushroom trees stand this far from the stone, at the wood floor's corners
 Presets.PIGHEAD = 4
@@ -74,20 +75,18 @@ local function off_wood(a, b)
     return math.max(math.abs(a - b), math.abs(a + b)) * SQ >= Presets.WOOD
 end
 
--- A plant region: sampled uniformly from the disc (a0, b0, R), or by draw(rng),
--- and kept where ok(a, b).
+-- A plant region: sampled uniformly from the disc (a0, b0, R), kept where ok(a, b).
 local function region(a0, b0, R, ok)
     return { a0 = a0, b0 = b0, R = R, ok = ok or function() return true end }
 end
 
 local function sample(rng, reg)
-    if reg.draw ~= nil then return reg.draw(rng) end
     local r = reg.R * math.sqrt(rng())
     local th = rng() * 2 * math.pi
     return reg.a0 + r * math.cos(th), reg.b0 + r * math.sin(th)
 end
 
--- Places jobs = { {prefab, count, region, lit = bool, spacing = n}, ... }.
+-- Places jobs = { {prefab, count, region, lit = bool}, ... }.
 -- Random dart throwing; restarts on a dead end.
 local function place_plants(rng, jobs)
     for _ = 1, 50 do
@@ -99,12 +98,11 @@ local function place_plants(rng, jobs)
                     local a, b = sample(rng, job[3])
                     if job[3].ok(a, b) then
                         local free = true
-                        local gap = job.spacing or Presets.SPACING
                         for _, p in ipairs(placed) do
-                            if dist(a, b, p.a, p.b) < math.min(gap, p.spacing) then free = false break end
+                            if dist(a, b, p.a, p.b) < Presets.SPACING then free = false break end
                         end
                         if free then
-                            placed[#placed + 1] = { prefab = job[1], a = a, b = b, plant = true, lit = job.lit, bed = job.bed, spacing = gap }
+                            placed[#placed + 1] = { prefab = job[1], a = a, b = b, plant = true, lit = job.lit, bed = job.bed }
                             done = true
                             break
                         end
@@ -235,7 +233,7 @@ local function at_arc(r1, r2, span)
 end
 
 local function big_tree(ctx) return ctx.opts.twiggytree_active and "twiggytree" or "evergreen" end
-local FERNS = { "cave_fern", { 3, 6 }, ring_at(5, 9) }
+local FERNS = { "cave_fern", { 3, 6 }, ring_at(5, 10.5) }
 
 local P = {}
 Presets.ALL = P
@@ -380,17 +378,49 @@ function Presets.Build(id, opts)
         for _, job in ipairs(beds()) do jobs[#jobs + 1] = job end
         left = left - 2 * def.beds
     end
-    -- The rest: one plant per slice of the circle, grass and saplings in
-    -- turn, so every side of the stone gets some.
-    local slices, turn = 2 * left, rng() * 2 * math.pi
-    for i = 1, slices do
-        local from, width = turn + (i - 1) * 2 * math.pi / slices, 2 * math.pi / slices
-        local slice = region(0, 0, reach, in_ring)
-        slice.draw = function(rng)
-            local th, r = from + rng() * width, rand(rng, Presets.WOOD, reach)
-            return r * math.cos(th), r * math.sin(th)
+    -- The rest grow as the cave grows them: grass in tufts of 2 or 3,
+    -- saplings alone or in pairs, each group somewhere around the stone at
+    -- its own distance. No even spacing; the only rule is that the groups
+    -- don't all fall on one side.
+    local groups = {}
+    local function split(prefab, count, lo, hi)
+        while count > 0 do
+            local k = math.min(count, randint(rng, lo, hi))
+            groups[#groups + 1] = { prefab, k }
+            count = count - k
         end
-        jobs[#jobs + 1] = { i % 2 == 1 and "grass" or "sapling", 1, slice, spacing = Presets.RING_SPACING }
+    end
+    split("grass", left, 2, 3)
+    split("sapling", left, 1, 2)
+    local centres
+    for _ = 1, 200 do
+        centres = {}
+        local sides = {}
+        for g = 1, #groups do
+            for _ = 1, 60 do
+                local th = rng() * 2 * math.pi
+                local r = math.sqrt(rand(rng, (Presets.WOOD + 0.8) ^ 2, (reach - 1) ^ 2)) -- even over the area
+                local a, b = r * math.cos(th), r * math.sin(th)
+                local free = in_ring(a, b)
+                for _, c in ipairs(centres) do
+                    if dist(a, b, c[1], c[2]) < Presets.GROUP_GAP then free = false break end
+                end
+                if free then
+                    centres[g] = { a, b }
+                    sides[(a - b >= 0 and 1 or 0) + (a + b >= 0 and 2 or 0)] = true -- quarters of the layout's own axes
+                    break
+                end
+            end
+            if centres[g] == nil then break end
+        end
+        local n_sides = 0
+        for _ in pairs(sides) do n_sides = n_sides + 1 end
+        if #centres == #groups and n_sides >= math.min(3, #groups) then break end
+        centres = nil
+    end
+    assert(centres ~= nil or #groups == 0, "no room for the plant groups of " .. id)
+    for g, group in ipairs(groups) do
+        jobs[#jobs + 1] = { group[1], group[2], region(centres[g][1], centres[g][2], Presets.GROUP_SPREAD, in_ring) }
     end
     local plants = place_plants(rng, jobs)
     assert(plants ~= nil, "no room for the plants of " .. id)

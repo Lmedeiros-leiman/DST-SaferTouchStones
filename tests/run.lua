@@ -305,9 +305,6 @@ local function check_build(id, opts, label)
             local d = dist(p, stone)
             ok(d <= ring_hi + EPS, label .. " scattered plant " .. d .. " from the stone")
             ok(math.max(math.abs(p.x), math.abs(p.z)) >= Presets.WOOD - EPS, label .. " scattered plant on the wood floor")
-            for _, q in ipairs(plants) do
-                if q ~= p and not q.lit and not (p.bed or q.bed) then ok(dist(p, q) >= Presets.RING_SPACING - EPS, label .. " scattered plants bunched") end
-            end
         end
     end
     if bulbs then
@@ -394,7 +391,7 @@ test("presets: the scene is one place: everything within reach of the stone, not
                 if it.decor then
                     dressing = dressing + 1
                     ok(math.max(math.abs(it.x), math.abs(it.z)) >= Presets.WOOD - EPS, id .. " " .. it.prefab .. " on the wood floor, seed " .. seed)
-                    ok(d <= (it.prefab == "rabbithouse" and 12.1 or 9.5), id .. " " .. it.prefab .. " " .. d .. " from the stone")
+                    ok(d <= 12.1, id .. " " .. it.prefab .. " " .. d .. " from the stone")
                 end
             end
             ok(dressing >= 2, id .. " has " .. dressing .. " pieces of dressing, seed " .. seed)
@@ -402,9 +399,9 @@ test("presets: the scene is one place: everything within reach of the stone, not
     end
 end)
 
-test("presets: the torch plants are scattered all around the stone", function()
+test("presets: the torch plants grow on more than one side of the stone, in loose groups", function()
     for _, id in ipairs(IDS) do
-        local all_round, total = 0, 300
+        local wide, total = 0, 300
         for seed = 1, total do
             local built = Presets.Build(id, { rng = lcg(seed * 5 + 2) })
             local quad = {}
@@ -413,11 +410,11 @@ test("presets: the torch plants are scattered all around the stone", function()
             end
             local n = 0
             for _ in pairs(quad) do n = n + 1 end
-            -- The village's beds hold 2 of its torches, so at a roll of 3 only the lit plants are left.
-            ok(n >= (id == "meadow_village" and 1 or 3), id .. " plants in " .. n .. " quarters only, seed " .. seed)
-            if n == 4 then all_round = all_round + 1 end
+            -- The village's beds hold 2 of its torches, so a roll of 3 leaves only the lit plants.
+            if id ~= "meadow_village" then ok(n >= 2, id .. " plants in " .. n .. " quarter only, seed " .. seed) end
+            if n >= 3 then wide = wide + 1 end
         end
-        ok(id == "meadow_village" or all_round >= total * 0.8, id .. " plants on every side in only " .. all_round .. " builds")
+        ok(id == "meadow_village" or wide >= total * 0.9, id .. " plants on 3 sides or more in only " .. wide .. " builds")
     end
 end)
 
