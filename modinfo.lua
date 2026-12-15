@@ -2,7 +2,8 @@ name = "Safer Touch Stones"
 description = [[In the Caves, a player revived at a Touch Stone gets a fair start.
 
 - Charlie waits until you stand up: the darkness timer starts when the wake-up ends, not during it.
-- New Caves worlds: every Touch Stone grows a little nature around it, one light and enough grass and saplings for a few torches, themed after its biome.
+- Tentacles within 16 units of a Caves Touch Stone are moved out of that circle.
+- New Caves worlds: every Touch Stone sits in a small scene themed after its biome, with a light on the stone and grass and saplings for a few torches scattered around it.
 
 The surroundings come from world generation, so only worlds created with the mod have them. The Charlie fix works on any world.]]
 author = "Frytura"
@@ -50,5 +51,6 @@ configuration_options = {
         default = 0.2,
     },
     toggle("surroundings", "Lucky surroundings", "New Caves worlds: Touch Stones generate with one light and torch plants nearby."),
+    toggle("clear_tentacles", "No tentacles nearby", "Caves: tentacles within 16 units of a Touch Stone are moved just outside that circle. Works on existing worlds."),
     toggle("match_biome", "Match biome", "Pick each stone's surroundings to fit its biome. Off: any preset."),
 }
