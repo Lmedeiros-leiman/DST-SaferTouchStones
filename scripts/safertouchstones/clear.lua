@@ -10,7 +10,7 @@
 
 local Clear = {}
 
--- The scene reaches at most 12 units from the stone (the village's hutch) and
+-- The scene's plants and dressing reach at most 10.5 units from the stone and
 -- a tentacle reaches 4 (TUNING.TENTACLE_ATTACK_DIST).
 Clear.RADIUS = 16
 Clear.MARGIN = 1 -- moved tentacles stand this far outside the circle

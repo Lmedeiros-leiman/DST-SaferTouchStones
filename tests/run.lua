@@ -251,16 +251,17 @@ local function check_build(id, opts, label)
         eq(by.twigs or 0, twigs, label .. " loose twigs")
         eq(lit_by.twigs or 0, math.min(LIT, twigs), label .. " loose twigs in the light")
         if opts.twiggytree_active and not opts.compact then ok((by.twiggytree or 0) >= 1, label .. " no twiggy tree") end
+        ok((by.twiggytree or 0) <= Presets.TWIGGY_TREES, label .. " " .. (by.twiggytree or 0) .. " twiggy trees")
     else
         eq(by.sapling, 2 * t, label .. " saplings")
         eq(lit_by.sapling, LIT, label .. " saplings in the light")
         eq(by.twigs, nil, label .. " loose twigs in a sapling world")
     end
     if opts.compact then
-        eq(t, 3, label .. " compact torches")
+        eq(t, Presets.COMPACT_TORCHES, label .. " compact torches")
         eq(#decor, 0, label .. " compact has decor")
     else
-        ok(t >= 3 and t <= 5, label .. " torches " .. t)
+        ok(t == 3 or t == 4, label .. " torches " .. t)
     end
 
     -- Spacing between plants.
@@ -307,6 +308,16 @@ local function check_build(id, opts, label)
             ok(math.max(math.abs(p.x), math.abs(p.z)) >= Presets.WOOD - EPS, label .. " scattered plant on the wood floor")
         end
     end
+    -- The lit torch's worth is one group: a revived player doesn't cross the
+    -- wood floor to make the first torch.
+    for i = 1, #plants do
+        for j = i + 1, #plants do
+            if plants[i].lit and plants[j].lit then
+                local d = dist(plants[i], plants[j])
+                ok(d <= 4.7, label .. " lit plants " .. d .. " apart")
+            end
+        end
+    end
     if bulbs then
         -- The lit torch's worth sits inside the tree's own light, lit while every bulb recharges.
         local tree
@@ -341,7 +352,7 @@ test("presets: every preset holds its rules over many seeds", function()
         for seed = 1, 150 do
             local base = { rng = lcg(seed * 7919 + #id) }
             check_build(id, base, id .. "#" .. seed)
-            check_build(id, { rng = lcg(seed * 31 + 5), torches = 5 }, id .. " t5 #" .. seed)
+            check_build(id, { rng = lcg(seed * 31 + 5), torches = 4 }, id .. " t4 #" .. seed)
             check_build(id, { rng = lcg(seed * 17 + 3), compact = true }, id .. " compact #" .. seed)
             check_build(id, { rng = lcg(seed * 13 + 1), twiggy = true, twiggytree_active = true }, id .. " twiggy #" .. seed)
             check_build(id, { rng = lcg(seed * 11 + 2), twiggy = true, twiggytree_active = true, sapling_mult = 0.5 }, id .. " twiggy rare #" .. seed)
@@ -349,12 +360,12 @@ test("presets: every preset holds its rules over many seeds", function()
     end
 end)
 
-test("presets: torch roll is 3/4/5 at 40/40/20", function()
+test("presets: torch roll is 3/4 at 70/30, never 5", function()
     local rng, n = lcg(42), 20000
-    local c = { [3] = 0, [4] = 0, [5] = 0 }
-    for _ = 1, n do local t = Presets.RollTorches(rng); c[t] = c[t] + 1 end
-    ok(math.abs(c[3] / n - 0.4) < 0.02 and math.abs(c[4] / n - 0.4) < 0.02 and math.abs(c[5] / n - 0.2) < 0.02,
-        string.format("roll %d/%d/%d", c[3], c[4], c[5]))
+    local c = { [3] = 0, [4] = 0 }
+    for _ = 1, n do local t = Presets.RollTorches(rng); c[t] = (c[t] or 0) + 1 end
+    eq(c[5], nil, "rolled 5")
+    ok(math.abs(c[3] / n - 0.7) < 0.02 and math.abs(c[4] / n - 0.3) < 0.02, string.format("roll %d/%d", c[3], c[4]))
 end)
 
 local function count_of(id, opts, prefab)
@@ -391,7 +402,9 @@ test("presets: the scene is one place: everything within reach of the stone, not
                 if it.decor then
                     dressing = dressing + 1
                     ok(math.max(math.abs(it.x), math.abs(it.z)) >= Presets.WOOD - EPS, id .. " " .. it.prefab .. " on the wood floor, seed " .. seed)
-                    ok(d <= 12.1, id .. " " .. it.prefab .. " " .. d .. " from the stone")
+                    if it.prefab ~= "rabbithouse" then
+                        ok(d <= Presets.RING + EPS, id .. " " .. it.prefab .. " " .. d .. " from the stone")
+                    end
                 end
             end
             ok(dressing >= 2, id .. " has " .. dressing .. " pieces of dressing, seed " .. seed)
@@ -426,13 +439,14 @@ test("presets: the village is two beds beside the stone, a path between them and
             local a, b = frame(0, it)
             if it.prefab == "rabbithouse" then
                 hutches = hutches + 1
-                ok(a >= 11 and math.abs(b) < 1.5, "hutch off the end of the path")
+                ok(a >= Presets.HUTCH[1] - 0.5 and math.abs(b) < 1.5, "hutch off the end of the path")
+                ok(dist(it, { x = 0, z = 0 }) > 16, "hutch within a bunnyman's reach of the stone")
             elseif it.bed then
                 bed[it.prefab] = (bed[it.prefab] or 0) + 1
                 ok(math.abs(b) >= 0.7 and a > 6.5 and a < 8.5, "bed plant out of place, seed " .. seed)
                 ok((b < 0) == (it.prefab == "grass"), it.prefab .. " in the wrong bed")
-            elseif it.decor then
-                ok(not (a >= 0 and a < 11 and math.abs(b) < 1.5), it.prefab .. " on the path to the hutch, seed " .. seed)
+            elseif it.decor or it.plant then
+                ok(not (a >= 0 and a < Presets.HUTCH[1] - 0.5 and math.abs(b) < Presets.PATH_HALF), it.prefab .. " on the path to the hutch, seed " .. seed)
             end
         end
         eq(hutches, 1, "hutches, seed " .. seed)
@@ -446,6 +460,91 @@ test("presets: the village is two beds beside the stone, a path between them and
     for _, id in ipairs(IDS) do
         if id ~= "meadow_village" then eq(count_of(id, { rng = lcg(5) }, "rabbithouse"), 0, id .. " has a hutch") end
     end
+end)
+
+test("presets: loose twigs lie in groups, one of them beside a twiggy tree", function()
+    for _, id in ipairs(IDS) do
+        for seed = 1, 200 do
+            local built = Presets.Build(id, { rng = lcg(seed * 19 + 4), twiggy = true, twiggytree_active = true })
+            local twigs, trees, by_group = {}, {}, {}
+            for _, it in ipairs(built.items) do
+                if it.prefab == "twigs" and it.group then
+                    twigs[#twigs + 1] = it
+                    by_group[it.group] = (by_group[it.group] or 0) + 1
+                end
+                if it.prefab == "twiggytree" then trees[#trees + 1] = it end
+            end
+            for g, k in pairs(by_group) do ok(k >= 2, id .. " twig group " .. g .. " of " .. k .. ", seed " .. seed) end
+            -- Thinned by the world's sapling setting, still no twig alone.
+            for _, mult in ipairs({ 0.5, 0.75 }) do
+                local thin = Presets.Build(id, { rng = lcg(seed * 7 + 1), twiggy = true, twiggytree_active = true, sapling_mult = mult })
+                local g2 = {}
+                for _, it in ipairs(thin.items) do
+                    if it.prefab == "twigs" and it.group then g2[it.group] = (g2[it.group] or 0) + 1 end
+                end
+                for g, k in pairs(g2) do
+                    local grass = 0
+                    for _, it in ipairs(thin.items) do if it.prefab == "grass" and it.group == g then grass = grass + 1 end end
+                    ok(k >= 2 or grass >= 1, id .. " lone twig at " .. mult .. ", seed " .. seed)
+                end
+            end
+            -- Every twig counts here, lit and bed ones too: the tree stands by some of them.
+            twigs = {}
+            for _, it in ipairs(built.items) do if it.prefab == "twigs" then twigs[#twigs + 1] = it end end
+            if #twigs > 0 then
+                local near = false
+                for _, t in ipairs(trees) do
+                    for _, w in ipairs(twigs) do near = near or dist(t, w) <= 2.2 + Presets.GROUP_SPREAD + EPS end
+                end
+                ok(near, id .. " no twiggy tree by the twigs, seed " .. seed)
+            end
+        end
+    end
+end)
+
+test("presets: dressing grows in clusters", function()
+    local function pairs_within(id, prefab_match, d_max, need)
+        local alone, total = 0, 0
+        for seed = 1, 300 do
+            local built = Presets.Build(id, { rng = lcg(seed * 23 + 9) })
+            local list = {}
+            for _, it in ipairs(built.items) do
+                if it.decor and it.prefab:find(prefab_match) then list[#list + 1] = it end
+            end
+            if #list >= 2 then
+                for i, p in ipairs(list) do
+                    local near = false
+                    for j, q in ipairs(list) do near = near or (i ~= j and dist(p, q) <= d_max + EPS) end
+                    total = total + 1
+                    if not near then alone = alone + 1 end
+                end
+            end
+        end
+        ok(alone <= total * (1 - need), id .. " " .. prefab_match .. ": " .. alone .. " of " .. total .. " stand alone")
+    end
+    pairs_within("meadow_swamp", "^reeds$", 2.6, 0.95)
+    -- One stand of reeds, or two.
+    for seed = 1, 300 do
+        local reeds = {}
+        for _, it in ipairs(Presets.Build("meadow_swamp", { rng = lcg(seed * 29 + 3) }).items) do
+            if it.prefab == "reeds" then reeds[#reeds + 1] = { it = it } end
+        end
+        local function root(r) while r.up do r = r.up end return r end
+        for i = 1, #reeds do
+            for j = i + 1, #reeds do
+                if dist(reeds[i].it, reeds[j].it) <= 2.6 + EPS and root(reeds[i]) ~= root(reeds[j]) then root(reeds[j]).up = root(reeds[i]) end
+            end
+        end
+        local stands = {}
+        for _, r in ipairs(reeds) do stands[root(r)] = true end
+        local k = 0
+        for _ in pairs(stands) do k = k + 1 end
+        ok(k <= 2, k .. " stands of reeds, seed " .. seed)
+    end
+    pairs_within("shrine_red", "^stalagmite", 2.1, 0.95)
+    pairs_within("fumarole_oasis", "^cave_fern_withered$", 2.6, 0.95)
+    pairs_within("meadow_forest", "^evergreen$", 5.2, 0.9)
+    pairs_within("shrine_green", "^cave_fern$", 2.4, 0.9)
 end)
 
 test("presets: oasis withered flowers sit at the beam's edge, off the wood floor", function()
@@ -768,7 +867,7 @@ test("worldgen: twiggy worlds get loose twigs scaled by the sapling setting", fu
     eq(opts.sapling_mult, 0.75, "uncommon")
     local by = {}
     for _, it in ipairs(Presets.Build("shrine_blue", opts).items) do by[it.prefab] = (by[it.prefab] or 0) + 1 end
-    eq(by.twigs, 5, "6 twigs at 0.75, rounded")
+    eq(by.twigs, 3, "4 twigs (compact) at 0.75")
     eq(by.sapling, nil, "saplings")
 end)
 
