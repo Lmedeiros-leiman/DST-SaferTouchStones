@@ -271,16 +271,59 @@ local function check_build(id, opts, label)
         end
     end
 
-    -- The light is on the stone: a shaft at its centre, or mushroom trees
-    -- at the corners of its wood floor.
+    -- The light is on the stone: a shaft at its centre. A shrine's trees
+    -- can't stand there: one stands by a corner of the wood floor with a
+    -- Light Flower in its light, the others further out, none on the floor.
+    local shrine = id:find("^shrine") ~= nil
     ok(#anchors >= 1, label .. " has no light")
+    local near
     for _, a in ipairs(anchors) do
         local d = dist(a, stone)
         if a.prefab == "cavelight" then
             ok(d < EPS, label .. " shaft " .. d .. " off the stone")
-        else
+        elseif not shrine then
             ok(d >= 5.2 and d <= 5.8, label .. " tree " .. d .. " from the stone")
             ok(math.min(math.abs(a.x), math.abs(a.z)) >= 3, label .. " tree off the corner")
+        else
+            ok(math.max(math.abs(a.x), math.abs(a.z)) >= 4.4, label .. " tree on the wood floor")
+            if a.near then
+                ok(near == nil, label .. " has two trees by the platform")
+                near = a
+                ok(d >= 6.3 - EPS and d <= 6.85, label .. " near tree " .. d .. " from the stone")
+                ok(math.min(math.abs(a.x), math.abs(a.z)) >= 4, label .. " near tree off the corner")
+            else
+                ok(d >= 6.3 - EPS and d <= 8 + EPS, label .. " far tree " .. d .. " from the stone")
+            end
+        end
+    end
+    if shrine then
+        ok(near ~= nil, label .. " has no tree by the platform")
+        eq(#anchors, opts.compact and 2 or 3, label .. " trees")
+        eq(by.flower_cave, 1, label .. " Light Flowers")
+        for _, l in ipairs(lights) do
+            if l.prefab == "flower_cave" then
+                -- Inside the tree's light, or it never turns on.
+                ok(dist(l, near) <= R[near.prefab] + EPS, label .. " Light Flower outside its tree's light")
+                ok(math.max(math.abs(l.x), math.abs(l.z)) >= Presets.WOOD - EPS, label .. " Light Flower on the wood floor")
+            end
+        end
+        -- The first torch grows under that tree, lit while the flower recharges.
+        for _, p in ipairs(plants) do
+            if p.lit then
+                ok(dist(p, near) <= R[near.prefab] + Presets.EDGE_BAND + EPS, label .. " lit " .. p.prefab .. " away from the near tree")
+            end
+        end
+    else
+        ok(id == "bulb_bed" or by.flower_cave == nil, label .. " has a Light Flower")
+    end
+    -- Mushroom trees keep apart, the outer band's too.
+    local trees = {}
+    for _, it in ipairs(items) do
+        if it.prefab:find("^mushtree") then trees[#trees + 1] = it end
+    end
+    for i = 1, #trees do
+        for j = i + 1, #trees do
+            ok(dist(trees[i], trees[j]) >= Presets.TREE_GAP - EPS, label .. " trees " .. dist(trees[i], trees[j]) .. " apart")
         end
     end
 
@@ -331,10 +374,13 @@ local function check_build(id, opts, label)
         ok(g >= 2 and s >= math.min(2, by.twigs or by.sapling or 0), label .. " core plants " .. g .. "/" .. s)
     end
 
-    -- Blockers keep 1 unit from plants; decor stays out of the lane.
+    -- Blockers keep 1 unit from everything a player picks: the torch plants,
+    -- Light Flowers and mushroom caps. Decor stays out of the lane.
     for _, b in ipairs(blockers) do
-        for _, p in ipairs(plants) do
-            ok(dist(b, p) >= 1 - EPS, label .. " " .. b.prefab .. " too close to a plant")
+        for _, p in ipairs(items) do
+            if p.plant or p.prefab == "flower_cave" or p.prefab:find("_mushroom$") then
+                ok(dist(b, p) >= 1 - EPS, label .. " " .. b.prefab .. " too close to a " .. p.prefab)
+            end
         end
     end
     for _, d in ipairs(decor) do
@@ -390,6 +436,78 @@ test("presets: shrine stalagmites follow the variant", function()
     end
     ok(has("shrine_red", "stalagmite") and not has("shrine_red", "stalagmite_tall"), "red variant")
     ok(has("shrine_red_rocky", "stalagmite_tall") and not has("shrine_red_rocky", "stalagmite"), "rocky variant")
+end)
+
+test("presets: the outer band grows what the biome grows", function()
+    local CAPS = { shrine_blue = "blue_mushroom", shrine_red = "red_mushroom", shrine_red_rocky = "red_mushroom", shrine_green = "green_mushroom" }
+    local function band(id, prefab_match, seed)
+        local list = {}
+        for _, it in ipairs(Presets.Build(id, { rng = lcg(seed * 41 + 7) }).items) do
+            if it.decor and it.prefab:find(prefab_match) then list[#list + 1] = it end
+        end
+        return list
+    end
+    for _, id in ipairs(IDS) do
+        for seed = 1, 200 do
+            local caps = band(id, "_mushroom$", seed)
+            if CAPS[id] == nil then
+                eq(#caps, 0, id .. " mushroom caps")
+            else
+                ok(#caps >= 2 and #caps <= 4, id .. " has " .. #caps .. " caps, seed " .. seed)
+                for _, c in ipairs(caps) do
+                    eq(c.prefab, CAPS[id], id .. " cap")
+                    ok(dist(c, { x = 0, z = 0 }) >= 6.5 - 1.5 - EPS, id .. " cap by the platform")
+                end
+            end
+            -- Only the blue shrine gets more trees, and only out in the band.
+            local more = band(id, "^mushtree", seed)
+            if id == "shrine_blue" then
+                ok(#more >= 1 and #more <= 3, id .. " has " .. #more .. " outer trees, seed " .. seed)
+                for _, t in ipairs(more) do
+                    eq(t.prefab, "mushtree_tall", id .. " outer tree")
+                    ok(dist(t, { x = 0, z = 0 }) >= 8.5 - EPS, id .. " outer tree by the platform")
+                end
+            else
+                eq(#more, 0, id .. " outer trees")
+            end
+        end
+    end
+    -- Ferns: thick in the green forest, thinner in the red, none in the swamp.
+    local function mean(id, prefab_match)
+        local n = 0
+        for seed = 1, 200 do n = n + #band(id, prefab_match, seed) end
+        return n / 200
+    end
+    ok(mean("shrine_green", "^cave_fern$") > mean("shrine_blue", "^cave_fern$"), "green ferns")
+    ok(mean("shrine_blue", "^cave_fern$") > mean("shrine_red", "^cave_fern$"), "blue ferns")
+    ok(mean("meadow", "^cave_fern$") > mean("bulb_bed", "^cave_fern$"), "meadow ferns")
+    ok(mean("bulb_bed", "^stalagmite_tall") >= 2, "mud stalagmites")
+    ok(mean("shrine_red", "^stalagmite") >= 2, "red stalagmites")
+end)
+
+test("presets: a shrine's trees are no mirror image, and compact keeps the opposite corner", function()
+    for _, id in ipairs({ "shrine_blue", "shrine_red", "shrine_red_rocky", "shrine_green" }) do
+        for seed = 1, 300 do
+            local function trees(opts)
+                local near, far = nil, {}
+                for _, it in ipairs(Presets.Build(id, opts).items) do
+                    if it.near then near = it elseif it.anchor then far[#far + 1] = it end
+                end
+                return near, far
+            end
+            local function angle(near, t) -- from the near tree's bearing, 0 to 180 degrees
+                local d = math.abs(math.atan2(t.z, t.x) - math.atan2(near.z, near.x))
+                if d > math.pi then d = 2 * math.pi - d end
+                return math.deg(d)
+            end
+            local near, far = trees({ rng = lcg(seed * 19 + 4) })
+            local a1, a2 = angle(near, far[1]), angle(near, far[2])
+            ok(math.abs(a1 - a2) >= 10, id .. " far trees mirror each other, seed " .. seed)
+            ok(math.min(a1, a2) >= 65, id .. " far tree crowds the near one, seed " .. seed)
+            near, far = trees({ rng = lcg(seed * 19 + 4), compact = true })
+            ok(angle(near, far[1]) >= 160, id .. " compact tree not opposite, seed " .. seed)
+        end
+    end
 end)
 
 test("presets: the scene is one place: everything within reach of the stone, nothing on its wood floor", function()

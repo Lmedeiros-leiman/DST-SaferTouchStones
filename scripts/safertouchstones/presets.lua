@@ -3,16 +3,20 @@
 -- Pure geometry, no game calls: Build() returns every entity of one stone in
 -- world units, the stone at (0, 0). Tests and the worldgen hook share it.
 --
--- The scene is centred on the stone. The light is on it: a light shaft falls
--- on the stone itself; mushroom trees, which can't stand on it, stand at the
--- corners of its wood floor. The torch plants are scattered in small groups
--- all around, one torch's worth of them where the light reaches. No ground is
--- painted but the stone's own wood floor: the biome's floor stays.
+-- The scene is centred on the stone. A light shaft falls on the stone itself.
+-- Mushroom trees can't stand on it: one stands by a corner of its wood floor,
+-- with a Light Flower under it to mark the first torch, and the others stand
+-- further out on the cave floor. The torch plants are scattered in small
+-- groups all around, one torch's worth of them where the light reaches. No
+-- ground is painted but the stone's own wood floor: the biome's floor stays.
+-- The outer band holds what the biome around it grows (more trees, caps,
+-- stalagmites, ferns), so the scene fades into the cave: the reserved square
+-- keeps the cave's own growth out.
 --
 -- The first torch's worth (2 grass, 2 saplings) grows as one group in the
 -- light, by one side of the wood floor or under one tree, so a revived player
 -- makes a torch without crossing the platform. Dressing grows in clusters:
--- stands of reeds, pairs of stalagmites, clumps of ferns.
+-- stands of reeds, groups of stalagmites, clumps of ferns.
 --
 -- Shapes are written in a frame turned 45 degrees from the layout's axes:
 -- a along (1, 1)/sqrt(2), b along (-1, 1)/sqrt(2). The pig heads stand 4 units
@@ -30,7 +34,10 @@ Presets.LIT_SPREAD = 1.8   -- the lit group under a light shaft stands within th
 Presets.GROUP_GAP = 3      -- minimum distance between the centres of two plant groups
 Presets.GROUP_SPREAD = 1.3 -- a group's plants stand within this of its centre
 Presets.LIT_TORCHES = 1    -- this many torches' worth of plants always grow in the light
-Presets.CORNER = { 5.3, 5.7 } -- mushroom trees stand this far from the stone, at the wood floor's corners
+Presets.NEAR_TREE = { 6.3, 6.8 } -- a shrine's one tree by the platform: just off a corner of the wood floor
+Presets.FAR_TREE = { 6.8, 8 }    -- its other trees, out on the cave floor
+Presets.COMPACT_TREE = { 6.3, 7.2 } -- the compact form's second tree, past the opposite corner
+Presets.TREE_GAP = 2.5           -- minimum distance between two mushroom trees
 Presets.PIGHEAD = 4
 Presets.TORCHES = { { 3, 70 }, { 4, 30 } }
 Presets.COMPACT_TORCHES = 2
@@ -165,18 +172,38 @@ local function shaft() return { { "cavelight", 0, 0, anchor = true } } end
 -- The wood floor's four corners lie on the frame's axes.
 local CORNERS = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } }
 
--- Three trees at three of the corners; the compact form keeps two, opposite.
-local function corners(prefab)
+-- A Light Flower turns on only while light reaches it, so it stands this far
+-- from a mushroom tree's trunk: inside the smallest tree's light (radius 1).
+local BULB_REACH = { 0.6, 0.95 }
+
+-- Three trees, none on the wood floor. The first stands by the platform, just
+-- off one corner, with a Light Flower on its outer side: the first torch's
+-- plants grow under it. The other two stand further out, one on each side of
+-- it, at their own angles and distances, never as mirror images. The compact
+-- form keeps one of them, past the opposite corner.
+local function grove(prefab)
     return function(rng, compact)
-        local skip = randint(rng, 1, 4)
-        local out = {}
-        for i, c in ipairs(CORNERS) do
-            local keep = i ~= skip
-            if compact then keep = i % 2 == skip % 2 end
-            if keep then
-                local r, slip = rand(rng, Presets.CORNER[1], Presets.CORNER[2]), rand(rng, -0.3, 0.3)
-                out[#out + 1] = { prefab, c[1] * r - c[2] * slip, c[2] * r + c[1] * slip, anchor = true }
-            end
+        local c = pick(rng, CORNERS)
+        local r, slip = rand(rng, Presets.NEAR_TREE[1], Presets.NEAR_TREE[2]), rand(rng, -0.5, 0.5)
+        local na, nb = c[1] * r - c[2] * slip, c[2] * r + c[1] * slip
+        local out = { { prefab, na, nb, anchor = true, near = true } }
+        local base = math.atan2(nb, na) -- the near tree's bearing from the stone
+        local th, fr = base + rand(rng, -1, 1), rand(rng, BULB_REACH[1], BULB_REACH[2])
+        out[#out + 1] = { "flower_cave", na + fr * math.cos(th), nb + fr * math.sin(th) }
+
+        local function tree(angle, range)
+            local d = rand(rng, range[1], range[2])
+            out[#out + 1] = { prefab, d * math.cos(base + angle), d * math.sin(base + angle), anchor = true }
+        end
+        if compact then
+            tree(math.pi + rand(rng, -0.15, 0.15), Presets.COMPACT_TREE)
+        else
+            local t1, t2
+            repeat
+                t1, t2 = rand(rng, math.rad(75), math.rad(165)), rand(rng, math.rad(75), math.rad(165))
+            until math.abs(t1 - t2) >= math.rad(15)
+            tree(t1, Presets.FAR_TREE)
+            tree(-t2, Presets.FAR_TREE)
         end
         return out
     end
@@ -191,7 +218,7 @@ local function bulbs(nmin, nmax)
         local n = compact and nmin or randint(rng, nmin, nmax)
         for i = 1, n do
             local th = -1.2 + (i - 1) * 2.4 / (n - 1) + rand(rng, -0.2, 0.2)
-            local r = rand(rng, 0.6, 0.95)
+            local r = rand(rng, BULB_REACH[1], BULB_REACH[2])
             out[#out + 1] = { "flower_cave", BULB_TREE + r * math.cos(th), r * math.sin(th) }
         end
         return out
@@ -232,13 +259,10 @@ local function under_shaft(n, ctx)
     return { { "grass", n, reg }, { "sapling", n, reg } }
 end
 
--- Under one mushroom tree of the preset, within its light plus the edge band.
-local function under_trees(n, ctx)
-    local trees = {}
-    for _, l in ipairs(ctx.lights) do
-        if is_tree(l[1]) then trees[#trees + 1] = l end
-    end
-    local t = pick(ctx.rng, trees)
+-- Under the shrine's tree by the platform (the first light), within its
+-- light plus the edge band.
+local function under_tree(n, ctx)
+    local t = ctx.lights[1]
     local reg = around({ { t[2], t[3] } }, LIGHT_RADIUS[t[1]] + Presets.EDGE_BAND)
     return { { "grass", n, reg }, { "sapling", n, reg } }
 end
@@ -267,7 +291,14 @@ end
 
 -- Build turns a twiggy tree past Presets.TWIGGY_TREES into an evergreen.
 local function big_tree(ctx) return ctx.opts.twiggytree_active and "twiggytree" or "evergreen" end
-local FERNS = { "cave_fern", { 3, 6 }, ring_at(5.5, 10), cluster = { 2, 3 }, spread = 1.2 }
+local function ferns(lo, hi)
+    return { "cave_fern", { lo, hi }, ring_at(5.5, 10), cluster = { 2, 3 }, spread = 1.2 }
+end
+local FERNS, LUSH = ferns(3, 6), ferns(5, 8)
+-- The biome's own mushroom caps, alone or in pairs.
+local function caps(prefab)
+    return { prefab, { 2, 4 }, ring_at(6.5, 10.2), cluster = { 1, 2 }, spread = 1.5 }
+end
 
 local P = {}
 Presets.ALL = P
@@ -280,17 +311,17 @@ local function meadow(def)
     return def
 end
 P.meadow = meadow({
-    decor = { FERNS, { big_tree, 1, ring_at(7, 8.8) } },
+    decor = { LUSH, { big_tree, 1, ring_at(7, 8.8) } },
 })
 -- The trees stand together, a copse on one side.
 P.meadow_forest = meadow({
-    decor = { FERNS, { big_tree, { 2, 3 }, ring_at(7, 8.8), cluster = { 2, 3 }, spread = 2.6 } },
+    decor = { LUSH, { big_tree, { 2, 3 }, ring_at(7, 8.8), cluster = { 2, 3 }, spread = 2.6 } },
 })
 -- The reeds grow in one stand, or two.
 P.meadow_swamp = meadow({
     decor = {
         { "reeds", { 4, 6 }, ring_at(6, 9), cluster = { 3, 6 }, spread = 1.3 },
-        { "marsh_tree", 1, ring_at(8, 9) },
+        { "marsh_tree", { 1, 2 }, ring_at(8, 10) },
     },
 })
 -- The fumarole's one pocket of life: withered at the rim, alive under the beam.
@@ -315,7 +346,7 @@ P.meadow_village = meadow({
     path = Presets.HUTCH[1] - 0.5, -- the path runs from the stone this far; the hutch stands beyond
     decor = {
         { "rabbithouse", 1, at_arc(Presets.HUTCH[1], Presets.HUTCH[2], math.rad(3)), far = true },
-        FERNS,
+        LUSH,
     },
 })
 local function beds()
@@ -330,31 +361,34 @@ local function beds()
     return jobs
 end
 
--- Shrine: mushroom trees at the corners of the stone's wood floor.
+-- Shrine: a small grove of mushroom trees around the stone.
 local function shrine(prefab, def)
-    def.lights = corners(prefab)
-    def.plants = under_trees
+    def.lights = grove(prefab)
+    def.plants = under_tree
     return def
 end
 local BONES = { "houndbone", { 1, 2 }, ring_at(5.5, 8), cluster = { 2, 2 }, spread = 0.9 }
--- A pair, side by side.
-local function stalagmites(full, med)
-    return { { full, med }, 2, ring_at(7.5, 9), cluster = { 2, 2 }, spread = 2.1 }
+-- One group of 2 or 3, or two pairs.
+local function stalagmites(lo, hi, ...)
+    return { { ... }, { lo, hi }, ring_at(7.5, 9.5), cluster = { 2, 3 }, spread = 2.1 }
 end
-local SHORT = stalagmites("stalagmite", "stalagmite_med")
-local TALL = stalagmites("stalagmite_tall", "stalagmite_tall_med")
+local SHORT = stalagmites(2, 4, "stalagmite", "stalagmite_med")
+local TALL = stalagmites(2, 4, "stalagmite_tall", "stalagmite_tall_med")
 
-P.shrine_blue = shrine("mushtree_tall", { decor = { FERNS, BONES } })
-P.shrine_red = shrine("mushtree_medium", { decor = { FERNS, SHORT } })
-P.shrine_red_rocky = shrine("mushtree_medium", { decor = { FERNS, TALL } })
-P.shrine_green = shrine("mushtree_small", { decor = { FERNS } })
+-- The blue forest is the densest: a few more of its trees stand in the outer band.
+P.shrine_blue = shrine("mushtree_tall", {
+    decor = { { "mushtree_tall", { 2, 3 }, ring_at(8.5, 10.2), light = true }, LUSH, caps("blue_mushroom"), BONES },
+})
+P.shrine_red = shrine("mushtree_medium", { decor = { SHORT, FERNS, caps("red_mushroom") } })
+P.shrine_red_rocky = shrine("mushtree_medium", { decor = { TALL, FERNS, caps("red_mushroom") } })
+P.shrine_green = shrine("mushtree_small", { decor = { ferns(6, 9), caps("green_mushroom") } })
 
 P.bulb_bed = {
     lights = bulbs(3, 4),
     plants = bulb_plants,
     decor = {
+        stalagmites(2, 3, "stalagmite_tall", "stalagmite_tall_med", "stalagmite_tall_low"),
         FERNS,
-        { "stalagmite_tall_low", 1, ring_at(7.5, 9) },
     },
 }
 
@@ -365,11 +399,17 @@ for id, def in pairs(P) do def.id = id end
 
 local BIG_TREES = { evergreen = true, twiggytree = true, marsh_tree = true, rabbithouse = true }
 
+-- What a player picks: the torch plants, Light Flowers, mushroom caps.
+local function picked(p)
+    return p.plant or p.prefab == "flower_cave" or p.prefab:find("_mushroom$") ~= nil
+end
+
 local function gap_between(p, q)
     local pb, qb = Presets.BLOCKERS[p.prefab], Presets.BLOCKERS[q.prefab]
     if pb and qb then return 1.5 end
-    if (pb and q.plant) or (qb and p.plant) then return 1.05 end
+    if (pb and picked(q)) or (qb and picked(p)) then return 1.05 end
     if BIG_TREES[p.prefab] and BIG_TREES[q.prefab] then return 1.6 end
+    if is_tree(p.prefab) and is_tree(q.prefab) then return Presets.TREE_GAP end
     if p.trunk or q.trunk then return TRUNK end
     return 0.6
 end
@@ -382,7 +422,7 @@ end
 --   sapling_mult        world sapling setting below default (twiggy worlds only)
 --   twiggytree_active   twiggy trees exist in this world
 -- Returns {
---   items = { {prefab, x, z, plant, lit, bed, group, light, anchor, decor} },
+--   items = { {prefab, x, z, plant, lit, bed, group, light, anchor, near, decor} },
 --   torches, lights }
 -- `group` numbers the scattered plant groups; lit and bed plants have none.
 function Presets.Build(id, opts)
@@ -405,21 +445,30 @@ function Presets.Build(id, opts)
         return path ~= nil and a >= 0 and a < path and math.abs(b) < Presets.PATH_HALF
     end
 
-    -- Around the stone, every direction: off the wood floor, inside the ring,
-    -- off the path, clear of the lights' trunks.
-    local function in_ring(a, b)
-        if a * a + b * b > reach * reach or not off_wood(a, b) or on_path(a, b) then return false end
+    -- Off the wood floor, off the path, clear of the lights' trunks.
+    local function clear(a, b)
+        if not off_wood(a, b) or on_path(a, b) then return false end
         for _, l in ipairs(lights) do
             if not is_shaft(l[1]) and dist(a, b, l[2], l[3]) < TRUNK then return false end
         end
         return true
     end
+    -- Around the stone, every direction, inside the ring.
+    local function in_ring(a, b)
+        return a * a + b * b <= reach * reach and clear(a, b)
+    end
+    -- The lit group follows its light, which can stand past the ring on a
+    -- diagonal: it keeps inside the square the ring fills, so the layout
+    -- grows no bigger.
+    local function in_square(a, b)
+        return math.max(math.abs(a - b), math.abs(a + b)) * SQ <= reach and clear(a, b)
+    end
 
-    -- The lit plants: one group where the ring meets the light.
+    -- The lit plants: one group in the light.
     local jobs = def.plants(lit, ctx)
     for _, job in ipairs(jobs) do
         local reg = job[3]
-        job[3] = region(reg.a0, reg.b0, reg.R, function(a, b) return reg.ok(a, b) and in_ring(a, b) end)
+        job[3] = region(reg.a0, reg.b0, reg.R, function(a, b) return reg.ok(a, b) and in_square(a, b) end)
         job.lit = true
     end
     local left = n - lit
@@ -503,7 +552,7 @@ function Presets.Build(id, opts)
         items[#items + 1] = { prefab = "pighead", x = p[1] * Presets.PIGHEAD, z = p[2] * Presets.PIGHEAD }
     end
 
-    for _, l in ipairs(lights) do add(l[1], l[2], l[3], { light = true, anchor = l.anchor or nil }) end
+    for _, l in ipairs(lights) do add(l[1], l[2], l[3], { light = true, anchor = l.anchor or nil, near = l.near or nil }) end
 
     -- Twiggy worlds: loose twigs in the sapling spots, the lit ones first.
     local twigs_left, twig_group, twig_spot
