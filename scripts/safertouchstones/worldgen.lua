@@ -11,6 +11,9 @@ local Worldgen = {}
 Worldgen.PREFIX = "SaferTouchStones_"
 Worldgen.FUMAROLE = "CentipedeCaveTask"
 Worldgen.VANILLA = "ResurrectionStone"
+-- Rooms whose own contents include rabbit hutches (map/rooms/cave/rabbits.lua).
+-- The rabbit tasks also hold pit and background rooms that have none.
+Worldgen.HUTCH_ROOMS = { RabbitArea = true, RabbitTown = true, RabbitCity = true, RabbitSinkhole = true }
 Worldgen.FUMAROLE_ROOMS = { VentsRoom = true, RockTreeRoom = true, VentsRoom_exit = true }
 
 -- World setting multipliers below default (forest_map.lua MULTIPLY).
@@ -46,7 +49,8 @@ end
 
 -- One layout table for ReserveAndPlaceLayout. `vanilla` is the vanilla
 -- ResurrectionStone layout: its 2x2 ground patch goes under the stone, and the
--- ground matrix covers the whole preset so the reservation does too.
+-- ground matrix covers the whole preset so the reservation does too. Nothing
+-- else is painted: the rest of the square keeps the biome's own floor.
 --
 -- An item at layout x lands on ground column N/2 + 0.5 + x. The stone keeps a
 -- tile corner (as in vanilla, N = 2) when N/2 + its x is a whole number, so for
@@ -81,6 +85,7 @@ function Worldgen.BuildLayout(name, id, opts, vanilla, env)
         ground[r] = {}
         for c = 1, N do ground[r][c] = 0 end
     end
+
     -- The stone sits at -cx: its 2x2 patch spans columns N/2 - cx and N/2 + 1 - cx.
     local vg = vanilla.ground
     for r = 1, #vg do
@@ -219,6 +224,12 @@ function Worldgen.WrapConvert(obj_layout, cfg, env)
         local id = Worldgen.PresetFromName(item)
         if id == nil then
             return Convert(node_id, item, addEntity)
+        end
+        -- Node ids end in the room's name ("RabbitTown:2:RabbitArea"). The
+        -- village's hutch goes only into a room that has hutches of its own.
+        if id == "meadow_village" and not Worldgen.HUTCH_ROOMS[tostring(node_id):match("([^:]*)$")] then
+            id = "meadow"
+            item = Worldgen.PREFIX .. id
         end
         local out = addEntity.args.entitiesOut
         local function stones() return out.resurrectionstone ~= nil and #out.resurrectionstone or 0 end

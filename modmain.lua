@@ -1,19 +1,57 @@
--- Feature 1: Charlie waits for the wake-up after a Caves Touch Stone revive.
-if not GetModConfigData("charlie_waits") then
-    return
-end
-
-local Hold = require("safertouchstones/hold")
-local LEEWAY = GetModConfigData("wakeup_leeway") or 0.2
-
-local function OnUsedTouchStone(inst)
-    Hold.Start(inst, LEEWAY)
-end
-
-AddPlayerPostInit(function(inst)
+local function in_caves()
     local world = GLOBAL.TheWorld
-    if not world.ismastersim or not world:HasTag("cave") then
-        return
+    return world.ismastersim and world:HasTag("cave")
+end
+
+-- Feature 1: Charlie waits for the wake-up after a Caves Touch Stone revive.
+if GetModConfigData("charlie_waits") then
+    local Hold = require("safertouchstones/hold")
+    local LEEWAY = GetModConfigData("wakeup_leeway") or 0.2
+
+    local function OnUsedTouchStone(inst)
+        Hold.Start(inst, LEEWAY)
     end
-    inst:ListenForEvent("usedtouchstone", OnUsedTouchStone)
-end)
+
+    AddPlayerPostInit(function(inst)
+        if in_caves() then
+            inst:ListenForEvent("usedtouchstone", OnUsedTouchStone)
+        end
+    end)
+end
+
+-- Feature 3: tentacles are pushed out of a circle around each Caves Touch Stone.
+if GetModConfigData("clear_tentacles") then
+    local Clear = require("safertouchstones/clear")
+
+    local function is_tentacle(ent)
+        return ent.prefab == "tentacle"
+    end
+
+    -- Ground, and outside every Touch Stone's circle, not just this one's.
+    local function is_ground(x, z)
+        return GLOBAL.TheWorld.Map:IsAboveGroundAtPoint(x, 0, z)
+            and #GLOBAL.TheSim:FindEntities(x, 0, z, Clear.RADIUS, { "resurrector" }) == 0
+    end
+
+    local function ClearAround(inst)
+        local x, _, z = inst.Transform:GetWorldPosition()
+        local found = GLOBAL.TheSim:FindEntities(x, 0, z, Clear.RADIUS, { "tentacle" })
+        local tentacles = {}
+        for _, ent in ipairs(found) do
+            if is_tentacle(ent) then
+                table.insert(tentacles, ent)
+            end
+        end
+        local moved, removed = Clear.Run(x, z, tentacles, is_ground)
+        if moved + removed > 0 then
+            print(string.format("[SaferTouchStones] Touch Stone at %d, %d: %d tentacles moved out, %d removed", x, z, moved, removed))
+        end
+    end
+
+    AddPrefabPostInit("resurrectionstone", function(inst)
+        if in_caves() then
+            -- After the whole world has loaded, so every tentacle exists.
+            inst:DoTaskInTime(0, ClearAround)
+        end
+    end)
+end
