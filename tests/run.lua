@@ -222,6 +222,11 @@ local function in_lane(D, it)
     return a + D > 0 and a < 0 and math.abs(b) < 1.5
 end
 
+-- Rooms that grow no grass or saplings get 3 torches' worth, never 4.
+local BARREN = { lone = true, lone_rocky = true, lone_bats = true, lone_bats_ferny = true, lone_spill = true }
+-- Light Flowers by the lone tree; 1 or 2 where not listed.
+local FLOWERS = { bulb_bed = { 3, 4 } }
+
 local function check_build(id, opts, label)
     local built = Presets.Build(id, opts)
     local items, D = built.items, built.D
@@ -262,6 +267,7 @@ local function check_build(id, opts, label)
         eq(#decor, 0, label .. " compact has decor")
     else
         ok(t == 3 or t == 4, label .. " torches " .. t)
+        if BARREN[id] and opts.torches == nil then eq(t, 3, label .. " torches in a barren room") end
     end
 
     -- Spacing between plants.
@@ -271,19 +277,19 @@ local function check_build(id, opts, label)
         end
     end
 
-    -- The light is on the stone: a shaft at its centre. A shrine's trees
-    -- can't stand there: one stands by a corner of the wood floor with a
-    -- Light Flower in its light, the others further out, none on the floor.
+    -- The light is on the stone: a shaft at its centre. A tree can't stand
+    -- there: one stands by a corner of the wood floor with its Light Flowers
+    -- in its light. A shrine has more trees further out; a lone-tree scene
+    -- has that one tree and no other fungus.
     local shrine = id:find("^shrine") ~= nil
+    local lone = not shrine and Presets.ALL[id].plants ~= Presets.ALL.meadow.plants
     ok(#anchors >= 1, label .. " has no light")
     local near
     for _, a in ipairs(anchors) do
         local d = dist(a, stone)
         if a.prefab == "cavelight" then
             ok(d < EPS, label .. " shaft " .. d .. " off the stone")
-        elseif not shrine then
-            ok(d >= 5.2 and d <= 5.8, label .. " tree " .. d .. " from the stone")
-            ok(math.min(math.abs(a.x), math.abs(a.z)) >= 3, label .. " tree off the corner")
+            ok(not lone and not shrine, label .. " has a shaft")
         else
             ok(math.max(math.abs(a.x), math.abs(a.z)) >= 4.4, label .. " tree on the wood floor")
             if a.near then
@@ -296,27 +302,36 @@ local function check_build(id, opts, label)
             end
         end
     end
-    if shrine then
+    if shrine or lone then
         ok(near ~= nil, label .. " has no tree by the platform")
-        eq(#anchors, opts.compact and 2 or 3, label .. " trees")
-        eq(by.flower_cave, 1, label .. " Light Flowers")
+        local flowers = { 1, 1 }
+        if shrine then
+            eq(#anchors, opts.compact and 2 or 3, label .. " trees")
+        else
+            eq(#anchors, 1, label .. " trees")
+            eq(near.prefab, Presets.LONE_TREE, label .. " tree")
+            flowers = FLOWERS[id] or { 1, 2 }
+            if opts.compact then flowers = { flowers[1], flowers[1] } end
+        end
+        ok((by.flower_cave or 0) >= flowers[1] and (by.flower_cave or 0) <= flowers[2], label .. " has " .. tostring(by.flower_cave) .. " Light Flowers")
         for _, l in ipairs(lights) do
             if l.prefab == "flower_cave" then
                 -- Inside the tree's light, or it never turns on.
                 ok(dist(l, near) <= R[near.prefab] + EPS, label .. " Light Flower outside its tree's light")
-                ok(math.max(math.abs(l.x), math.abs(l.z)) >= Presets.WOOD - EPS, label .. " Light Flower on the wood floor")
+                ok(math.max(math.abs(l.x), math.abs(l.z)) >= 4.4, label .. " Light Flower on the wood floor")
             end
         end
-        -- The first torch grows under that tree, lit while the flower recharges.
+        -- The first torch grows under that tree, in its light alone: lit while
+        -- every flower recharges.
         for _, p in ipairs(plants) do
             if p.lit then
                 ok(dist(p, near) <= R[near.prefab] + Presets.EDGE_BAND + EPS, label .. " lit " .. p.prefab .. " away from the near tree")
             end
         end
     else
-        ok(id == "bulb_bed" or by.flower_cave == nil, label .. " has a Light Flower")
+        eq(by.flower_cave, nil, label .. " Light Flowers under a shaft")
     end
-    -- Mushroom trees keep apart, the outer band's too.
+    -- Mushroom trees keep apart, the dressing's too.
     local trees = {}
     for _, it in ipairs(items) do
         if it.prefab:find("^mushtree") then trees[#trees + 1] = it end
@@ -333,14 +348,11 @@ local function check_build(id, opts, label)
     for _, l in ipairs(lights) do
         if not l.prefab:find("withered") then reach[#reach + 1] = l end
     end
-    local bulbs = id == "bulb_bed"
     for _, p in ipairs(plants) do
         if p.lit then
             local covered = false
             for _, l in ipairs(reach) do
-                local r = R[l.prefab]
-                if bulbs then r = l.prefab == "mushtree_small" and 2.5 or -1 end -- within 2.5 of the tree, inside the bulbs' light
-                if dist(p, l) <= r + (bulbs and 0 or Presets.EDGE_BAND) + EPS then covered = true break end
+                if dist(p, l) <= R[l.prefab] + Presets.EDGE_BAND + EPS then covered = true break end
             end
             ok(covered, label .. " plant " .. p.prefab .. " out of reach")
             ok(math.max(math.abs(p.x), math.abs(p.z)) >= Presets.WOOD - EPS, label .. " lit plant on the wood floor")
@@ -361,18 +373,20 @@ local function check_build(id, opts, label)
             end
         end
     end
-    if bulbs then
-        -- The lit torch's worth sits inside the tree's own light, lit while every bulb recharges.
-        local tree
-        for _, l in ipairs(lights) do if l.prefab == "mushtree_small" then tree = l end end
-        local g, s = 0, 0
-        for _, p in ipairs(plants) do
-            if dist(p, tree) <= 1.8 + EPS then
-                if p.prefab == "grass" then g = g + 1 else s = s + 1 end
-            end
-        end
-        ok(g >= 2 and s >= math.min(2, by.twigs or by.sapling or 0), label .. " core plants " .. g .. "/" .. s)
+
+    -- The square is sized by what the scene needs; the dressing fits inside
+    -- it and never makes it bigger.
+    local sq = built.square
+    local half = (sq.N / 2 - Presets.MARGIN) * Presets.TILE
+    for _, it in ipairs(items) do
+        ok(math.abs(it.x - sq.cx * Presets.TILE) <= half + EPS and math.abs(it.z - sq.cy * Presets.TILE) <= half + EPS,
+            label .. " " .. it.prefab .. " outside the reserved square")
     end
+    local needed = {}
+    for _, it in ipairs(items) do
+        if not it.decor or it.prefab == "rabbithouse" or it.prefab == "twiggytree" then needed[#needed + 1] = it end
+    end
+    ok(Presets.Square(needed).N >= sq.N, label .. " square grew for the dressing")
 
     -- Blockers keep 1 unit from everything a player picks: the torch plants,
     -- Light Flowers and mushroom caps. Decor stays out of the lane.
@@ -429,17 +443,39 @@ test("presets: the meadow's tree follows the world's twiggy tree swap; the swamp
     ok(count_of("meadow", { rng = lcg(1) }, "evergreen") == 1, "the meadow's evergreen")
 end)
 
-test("presets: shrine stalagmites follow the variant", function()
-    local function has(id, prefab)
-        for seed = 1, 20 do if count_of(id, { rng = lcg(seed) }, prefab) > 0 then return true end end
-        return false
+test("presets: a barren room's scene is one small tree and the room's own rock", function()
+    local ROCK = {
+        lone = "^$", lone_rocky = "^rock_flintless", lone_bats = "^stalagmite_tall",
+        lone_bats_ferny = "^stalagmite_tall", lone_spill = "^stalagmite",
+    }
+    for id, rock in pairs(ROCK) do
+        local rocks = 0
+        for seed = 1, 200 do
+            local trees = 0
+            for _, it in ipairs(Presets.Build(id, { rng = lcg(seed * 37 + 11) }).items) do
+                if it.prefab:find("^mushtree") then
+                    trees = trees + 1
+                    eq(it.prefab, "mushtree_small", id .. " tree")
+                end
+                ok(not it.prefab:find("_mushroom$"), id .. " has a mushroom cap")
+                if it.decor then
+                    if it.prefab == "cave_fern" then
+                        eq(id, "lone_bats_ferny", "ferns in " .. id)
+                    else
+                        ok(it.prefab:find(rock), id .. " has a " .. it.prefab)
+                        ok(id ~= "lone_spill" or not it.prefab:find("tall"), id .. " has a " .. it.prefab)
+                        rocks = rocks + 1
+                    end
+                end
+            end
+            eq(trees, 1, id .. " mushroom trees, seed " .. seed)
+        end
+        ok(id == "lone" or rocks >= 200, id .. " has " .. rocks .. " rocks in 200 builds")
     end
-    ok(has("shrine_red", "stalagmite") and not has("shrine_red", "stalagmite_tall"), "red variant")
-    ok(has("shrine_red_rocky", "stalagmite_tall") and not has("shrine_red_rocky", "stalagmite"), "rocky variant")
 end)
 
-test("presets: the outer band grows what the biome grows", function()
-    local CAPS = { shrine_blue = "blue_mushroom", shrine_red = "red_mushroom", shrine_red_rocky = "red_mushroom", shrine_green = "green_mushroom" }
+test("presets: the dressing is what the room grows", function()
+    local CAPS = { shrine_blue = "blue_mushroom", shrine_red = "red_mushroom", shrine_green = "green_mushroom" }
     local function band(id, prefab_match, seed)
         local list = {}
         for _, it in ipairs(Presets.Build(id, { rng = lcg(seed * 41 + 7) }).items) do
@@ -459,7 +495,7 @@ test("presets: the outer band grows what the biome grows", function()
                     ok(dist(c, { x = 0, z = 0 }) >= 6.5 - 1.5 - EPS, id .. " cap by the platform")
                 end
             end
-            -- Only the blue shrine gets more trees, and only out in the band.
+            -- Only the blue shrine gets more trees, and only away from the platform.
             local more = band(id, "^mushtree", seed)
             if id == "shrine_blue" then
                 ok(#more >= 1 and #more <= 3, id .. " has " .. #more .. " outer trees, seed " .. seed)
@@ -472,21 +508,23 @@ test("presets: the outer band grows what the biome grows", function()
             end
         end
     end
-    -- Ferns: thick in the green forest, thinner in the red, none in the swamp.
+    -- Ferns: thick in the green forest, none in the blue or the red, which grow none.
     local function mean(id, prefab_match)
         local n = 0
         for seed = 1, 200 do n = n + #band(id, prefab_match, seed) end
         return n / 200
     end
-    ok(mean("shrine_green", "^cave_fern$") > mean("shrine_blue", "^cave_fern$"), "green ferns")
-    ok(mean("shrine_blue", "^cave_fern$") > mean("shrine_red", "^cave_fern$"), "blue ferns")
-    ok(mean("meadow", "^cave_fern$") > mean("bulb_bed", "^cave_fern$"), "meadow ferns")
-    ok(mean("bulb_bed", "^stalagmite_tall") >= 2, "mud stalagmites")
+    ok(mean("shrine_green", "^cave_fern$") >= 5, "green ferns")
+    eq(mean("shrine_blue", "^cave_fern$"), 0, "blue ferns")
+    eq(mean("shrine_red", "^cave_fern$"), 0, "red ferns")
+    eq(mean("meadow_forest", "^cave_fern$"), 0, "forest ferns")
+    ok(mean("mud_ferns", "^cave_fern$") > mean("mud_spires", "^cave_fern$"), "mud ferns")
+    ok(mean("mud_spires", "^stalagmite_tall") >= 2, "mud stalagmites")
     ok(mean("shrine_red", "^stalagmite") >= 2, "red stalagmites")
 end)
 
 test("presets: a shrine's trees are no mirror image, and compact keeps the opposite corner", function()
-    for _, id in ipairs({ "shrine_blue", "shrine_red", "shrine_red_rocky", "shrine_green" }) do
+    for _, id in ipairs({ "shrine_blue", "shrine_red", "shrine_green" }) do
         for seed = 1, 300 do
             local function trees(opts)
                 local near, far = nil, {}
@@ -510,29 +548,34 @@ test("presets: a shrine's trees are no mirror image, and compact keeps the oppos
     end
 end)
 
-test("presets: the scene is one place: everything within reach of the stone, nothing on its wood floor", function()
+test("presets: the scene is one place: dressing inside the reserved square, corners included, nothing on the wood floor", function()
+    local BARE = { lone = true, clearing = true } -- no dressing at all
     for _, id in ipairs(IDS) do
+        local corner = 0
         for seed = 1, 300 do
             local built = Presets.Build(id, { rng = lcg(seed * 3 + 1), twiggy = seed % 2 == 0, twiggytree_active = seed % 2 == 0 })
             local dressing = 0
             for _, it in ipairs(built.items) do
-                local d = dist(it, { x = 0, z = 0 })
                 if it.decor then
                     dressing = dressing + 1
                     ok(math.max(math.abs(it.x), math.abs(it.z)) >= Presets.WOOD - EPS, id .. " " .. it.prefab .. " on the wood floor, seed " .. seed)
-                    if it.prefab ~= "rabbithouse" then
-                        ok(d <= Presets.RING + EPS, id .. " " .. it.prefab .. " " .. d .. " from the stone")
-                    end
+                    -- Past the torch plants' ring: only a corner of the square is out there.
+                    if dist(it, { x = 0, z = 0 }) > Presets.RING + 1 and it.prefab ~= "rabbithouse" then corner = corner + 1 end
                 end
             end
-            ok(dressing >= 2, id .. " has " .. dressing .. " pieces of dressing, seed " .. seed)
+            if BARE[id] then
+                eq(dressing, seed % 2 == 0 and 1 or 0, id .. " dressing, seed " .. seed) -- the twiggy tree only
+            else
+                ok(dressing >= 2, id .. " has " .. dressing .. " pieces of dressing, seed " .. seed)
+            end
         end
+        ok(BARE[id] or id == "meadow_forest" or corner > 0, id .. " never uses a corner of its square")
     end
 end)
 
-test("presets: the torch plants grow on more than one side of the stone, in loose groups", function()
+test("presets: the torch plants never all fall in one quarter, and a side can stay empty", function()
     for _, id in ipairs(IDS) do
-        local wide, total = 0, 300
+        local open, total = 0, 300
         for seed = 1, total do
             local built = Presets.Build(id, { rng = lcg(seed * 5 + 2) })
             local quad = {}
@@ -543,9 +586,10 @@ test("presets: the torch plants grow on more than one side of the stone, in loos
             for _ in pairs(quad) do n = n + 1 end
             -- The village's beds hold 2 of its torches, so a roll of 3 leaves only the lit plants.
             if id ~= "meadow_village" then ok(n >= 2, id .. " plants in " .. n .. " quarter only, seed " .. seed) end
-            if n >= 3 then wide = wide + 1 end
+            if n <= 3 then open = open + 1 end
         end
-        ok(id == "meadow_village" or wide >= total * 0.9, id .. " plants on 3 sides or more in only " .. wide .. " builds")
+        -- No rule spreads them over every quarter: that drew a ring.
+        ok(open >= total * 0.1, id .. " left a quarter empty in only " .. open .. " builds")
     end
 end)
 
@@ -659,7 +703,8 @@ test("presets: dressing grows in clusters", function()
         for _ in pairs(stands) do k = k + 1 end
         ok(k <= 2, k .. " stands of reeds, seed " .. seed)
     end
-    pairs_within("shrine_red", "^stalagmite", 2.1, 0.95)
+    pairs_within("shrine_red", "^stalagmite", 2.4, 0.95)
+    pairs_within("lone_rocky", "^rock_flintless", 2.4, 0.95)
     pairs_within("fumarole_oasis", "^cave_fern_withered$", 2.6, 0.95)
     pairs_within("meadow_forest", "^evergreen$", 5.2, 0.9)
     pairs_within("shrine_green", "^cave_fern$", 2.4, 0.9)
@@ -688,37 +733,133 @@ local VANILLA_TASKS = {
     "RabbitSpiderWar", "CentipedeCaveTask",
 }
 
-test("biomes: every vanilla stone task has its own list, and every listed preset exists", function()
+-- Every room a vanilla stone task can use (map/tasks/caves.lua), pits left out.
+local VANILLA_ROOMS = {
+    "BGBatCaveRoom", "BGBlueMush", "BGGreenMush", "BGMud", "BGRedMush", "BGRockyCaveRoom", "BGSinkhole",
+    "BGSinkholeSwamp", "BGSinkholeSwampRoom", "BGSpillagmiteRoom", "BatCave", "BatsAndRocky", "BatsAndSlurtles",
+    "BattyCave", "BlueMushForest", "BlueMushMeadow", "BlueSpiderForest", "DarkSwamp", "DropperCanyon",
+    "DropperDesolation", "FernGully", "FernyBatCave", "FungusNoiseForest", "FungusNoiseMeadow", "GrasslandSinkhole",
+    "GreenMushForest", "GreenMushMeadow", "GreenMushNoise", "GreenMushPonds", "GreenMushRabbits", "GreenMushSinkhole",
+    "LightPlantField", "MudWithRabbit", "RabbitArea", "RabbitCity", "RabbitSinkhole", "RabbitTown", "RedMushForest",
+    "RedMushPillars", "RedSpiderForest", "RockyHatchingGrounds", "RockyPlains", "SinkholeCopses", "SinkholeForest",
+    "SinkholeOasis", "SinkholeSwamp", "SlurtleCanyon", "SlurtlePlains", "SparseSinkholes", "SpiderIncursion",
+    "SpiderSinkholeMarsh", "SpidersAndBats", "SpillagmiteForest", "SpillagmiteMeadow", "StalagmiteForest",
+    "StalagmitesAndLights", "TentacleMud", "TentaclesAndTrees", "ThuleciteDebris", "WormPlantField",
+}
+-- The rooms that grow mushroom trees.
+local FUNGUS_ROOMS = {
+    BGBlueMush = true, BlueMushForest = true, BlueMushMeadow = true, BlueSpiderForest = true, DropperDesolation = true,
+    BGRedMush = true, RedMushForest = true, RedMushPillars = true, RedSpiderForest = true, StalagmiteForest = true,
+    SpillagmiteMeadow = true, BGGreenMush = true, GreenMushForest = true, GreenMushMeadow = true, GreenMushNoise = true,
+    GreenMushPonds = true, GreenMushRabbits = true, GreenMushSinkhole = true, FungusNoiseForest = true,
+    FungusNoiseMeadow = true,
+}
+local SETTINGS = { {}, { mushtree = "never" }, { mushtree = "rare", flower_cave = "never" }, { cavelight = "never" }, { flower_cave = "rare" } }
+
+test("biomes: every vanilla task and room has its own list, and every listed preset exists", function()
     for _, task in ipairs(VANILLA_TASKS) do
         ok(Biomes.TASKS[task] ~= nil, task .. " has no list")
         for _, id in ipairs(Biomes.TASKS[task]) do ok(Presets.ALL[id] ~= nil, id .. " isn't a preset") end
     end
+    for _, room in ipairs(VANILLA_ROOMS) do ok(Biomes.ROOMS[room] ~= nil, room .. " has no list") end
+    for room, list in pairs(Biomes.ROOMS) do
+        ok(#list > 0, room .. " has an empty list")
+        for _, id in ipairs(list) do ok(Presets.ALL[id] ~= nil, id .. " isn't a preset") end
+    end
     for _, id in ipairs(Biomes.ANY) do ok(Presets.ALL[id] ~= nil, id .. " isn't a preset") end
+    for _, id in ipairs(Biomes.FALLBACK) do ok(Presets.ALL[id] ~= nil, id .. " isn't a preset") end
     for id in pairs(Presets.ALL) do ok(Biomes.KIND[id] ~= nil, id .. " has no kind") end
 end)
 
-test("biomes: the village goes to rabbit tasks only, and not to a world without hutches", function()
+test("biomes: the room decides the scene, the task only where the room is unknown", function()
+    local function scene(task, room, chosen) return Biomes.Scene(task, room, chosen, {}, lcg(7)) end
+    eq(scene("RockyLand", "RockyPlains", "lone"), "lone_rocky", "rocky room")
+    eq(scene("BigBatCave", "FernyBatCave", "lone_bats"), "lone_bats_ferny", "ferny bat cave")
+    eq(scene("MudCave", "BGBatCaveRoom", "mud_ferns"), "lone_bats", "the mud cave's bat background")
+    -- One task, three rooms, three scenes.
+    eq(scene("SpiderLand", "SpidersAndBats", "lone"), "lone_spill", "spider land's bat room")
+    eq(scene("SpiderLand", "SpiderIncursion", "lone"), "meadow", "spider land's sinkhole")
+    eq(scene("SpiderLand", "SpiderSinkholeMarsh", "lone"), "meadow_reeds", "spider land's marsh")
+    -- A blue room in the mixed forest gets the blue shrine, whatever the task drew.
+    eq(scene("FungalNoiseForest", "BlueMushForest", "shrine_red"), "shrine_blue", "blue room")
+    eq(scene("MudLights", "LightPlantField", "mud_spires"), "bulb_bed", "light flower field")
+    eq(scene("PleasantSinkhole", "GrasslandSinkhole", "meadow"), "clearing", "grassland")
+    eq(scene("RockyLand", "SomeModRoom", "lone_rocky"), "lone_rocky", "unknown room")
+    eq(scene("CentipedeCaveTask", "VentsRoom", "fumarole_oasis"), "fumarole_oasis", "fumarole")
+end)
+
+test("biomes: mushroom shrines and caps go to mushroom rooms only; tasks without mushroom trees get one small tree at most", function()
+    local function fungal(id) return id:find("^shrine") ~= nil end
+    for room, list in pairs(Biomes.ROOMS) do
+        for _, id in ipairs(list) do
+            ok(not fungal(id) or FUNGUS_ROOMS[room], room .. " lists " .. id)
+        end
+    end
+    local FUNGUS_TASKS = { RedForest = true, GreenForest = true, BlueForest = true, FungalNoiseForest = true, FungalNoiseMeadow = true }
     for _, task in ipairs(VANILLA_TASKS) do
-        local has = false
-        for _, id in ipairs(Biomes.TASKS[task]) do has = has or id == "meadow_village" end
-        eq(has, task == "RabbitTown" or task == "RabbitCity", task)
+        for _, id in ipairs(Biomes.TASKS[task]) do ok(not fungal(id) or FUNGUS_TASKS[task], task .. " lists " .. id) end
+    end
+    for _, id in ipairs(Biomes.FALLBACK) do ok(not fungal(id), "fallback " .. id) end
+    -- Whatever the settings and whatever the task drew, no shrine outside a mushroom room.
+    for _, room in ipairs(VANILLA_ROOMS) do
+        if not FUNGUS_ROOMS[room] then
+            for _, o in ipairs(SETTINGS) do
+                for _, task in ipairs(VANILLA_TASKS) do
+                    local chosen = Biomes.Choose(task, o, lcg(3), true)
+                    if chosen ~= nil and not FUNGUS_TASKS[task] then
+                        local id = Biomes.Scene(task, room, chosen, o, lcg(5))
+                        ok(id == nil or not fungal(id), room .. " in " .. task .. " got " .. tostring(id))
+                    end
+                end
+            end
+        end
+    end
+end)
+
+test("biomes: the village needs a hutch room in a rabbit town, and a world with hutches", function()
+    for _, task in ipairs(VANILLA_TASKS) do
+        for _, id in ipairs(Biomes.TASKS[task]) do ok(id ~= "meadow_village", task .. " lists the village") end
     end
     for _, id in ipairs(Biomes.ANY) do ok(id ~= "meadow_village", "village with matching off") end
     for _, id in ipairs(Biomes.FALLBACK) do ok(id ~= "meadow_village", "village as a fallback") end
-    eq(table.concat(Biomes.Candidates("RabbitTown", { bunnymen = "never" }, true), ","), "meadow", "no hutches in the world")
-    eq(table.concat(Biomes.Candidates("RabbitTown", {}, true), ","), "meadow_village,meadow", "rabbit town")
+    local function villages(task, room, overrides)
+        local n = 0
+        for seed = 1, 200 do
+            if Biomes.Scene(task, room, "meadow", overrides or {}, lcg(seed * 7919 + 13)) == "meadow_village" then n = n + 1 end -- a small seed's first draw is near 0
+        end
+        return n
+    end
+    for _, room in ipairs({ "RabbitArea", "RabbitTown", "RabbitCity", "RabbitSinkhole" }) do
+        local n = villages("RabbitTown", room)
+        ok(n > 50 and n < 150, room .. " village in " .. n .. " of 200")
+        eq(villages("RabbitSpiderWar", room), 0, room .. " in the war")
+        eq(villages("RabbitCity", room, { bunnymen = "never" }), 0, room .. " in a world without hutches")
+    end
+    for _, room in ipairs(VANILLA_ROOMS) do
+        if room:find("^Rabbit") == nil then eq(villages("RabbitTown", room), 0, room) end
+    end
+    eq(villages("RabbitTown", "PitRoom"), 0, "pit room")
 end)
 
-test("biomes: rocky and bat-cave stones never get a shaft", function()
-    local settings = { {}, { mushtree = "never" }, { mushtree = "rare", flower_cave = "never" } }
+test("biomes: rocky, bat-cave and stalagmite stones never get a shaft", function()
     for task in pairs(Biomes.NO_SHAFT) do
-        for _, o in ipairs(settings) do
+        for _, o in ipairs(SETTINGS) do
             for _, id in ipairs(Biomes.Candidates(task, o, true)) do
                 ok(Biomes.KIND[id] ~= "shaft", task .. " got " .. id)
             end
         end
     end
     eq(#Biomes.Candidates("RockyLand", { mushtree = "never" }, true), 0, "rocky with no mushroom trees falls to vanilla")
+    -- By room too: a bat room in a task that may draw a shaft (SpiderLand's).
+    for room in pairs(Biomes.NO_SHAFT_ROOMS) do
+        for _, o in ipairs(SETTINGS) do
+            for id in pairs(Presets.ALL) do
+                local got = Biomes.Scene("SpiderLand", room, id, o, lcg(2))
+                ok(got == nil or Biomes.KIND[got] ~= "shaft", room .. " got " .. tostring(got))
+            end
+        end
+    end
+    eq(Biomes.Scene("SpiderLand", "SpidersAndBats", "clearing", { mushtree = "never" }, lcg(1)), nil, "bat room with no mushroom trees: vanilla")
 end)
 
 test("biomes: world settings take lights out", function()
@@ -730,9 +871,16 @@ test("biomes: world settings take lights out", function()
             ok(Biomes.KIND[id] ~= "bulbs", task .. " bulbs with light flowers rare")
         end
     end
-    local mud = Biomes.Candidates("MudWorld", { flower_cave = "never" }, true)
-    eq(table.concat(mud, ","), "shrine_green", "mud keeps its shrine")
-    eq(table.concat(Biomes.Candidates("MudWorld", { mushtree = "never" }, true), ","), "meadow", "mud falls back")
+    for _, room in ipairs(VANILLA_ROOMS) do
+        for _, o in ipairs(SETTINGS) do
+            local id = Biomes.Scene("MudWorld", room, "mud_ferns", o, lcg(4))
+            ok(id == "mud_ferns" or id == nil or Biomes.Allowed(id, o), room .. " got " .. tostring(id))
+        end
+    end
+    -- The Light Flower field keeps its tree when Light Flowers are turned down.
+    eq(Biomes.Scene("MudLights", "LightPlantField", "mud_ferns", { flower_cave = "never" }, lcg(1)), "mud_ferns", "flower field")
+    eq(table.concat(Biomes.Candidates("MudWorld", { flower_cave = "never" }, true), ","), "mud_ferns,mud_spires", "mud keeps its tree")
+    eq(table.concat(Biomes.Candidates("MudWorld", { mushtree = "never" }, true), ","), "clearing", "mud falls back")
     eq(Biomes.Choose("MudWorld", { mushtree = "never", cavelight = "never" }, lcg(1), true), nil, "nothing left: vanilla")
     ok(Biomes.Allowed("meadow", { cavelight = "slow" }), "slow sinkhole lights don't remove shafts")
 end)
@@ -741,15 +889,17 @@ test("biomes: weights 2 for night-lit presets, 1 for shafts", function()
     local rng, n = lcg(9), 30000
     local c = {}
     for _ = 1, n do
-        local id = Biomes.Choose("GreenForest", {}, rng, true)
+        local id = Biomes.Scene("GreenForest", "GreenMushSinkhole", "shrine_green", {}, rng)
         c[id] = (c[id] or 0) + 1
     end
     ok(math.abs(c.shrine_green / n - 2 / 3) < 0.02, "green shrine " .. c.shrine_green)
     ok(math.abs(c.meadow / n - 1 / 3) < 0.02, "meadow " .. c.meadow)
 end)
 
-test("biomes: unknown tasks use the fallback list; matching off uses every base preset", function()
-    eq(table.concat(Biomes.Candidates("SomeModTask", {}, true), ","), "shrine_blue,meadow", "fallback")
+test("biomes: an unknown task gets the smallest scene; matching off uses every base preset", function()
+    eq(table.concat(Biomes.Candidates("SomeModTask", {}, true), ","), "lone", "fallback")
+    eq(table.concat(Biomes.Candidates("SomeModTask", { mushtree = "rare" }, true), ","), "clearing", "fallback without mushroom trees")
+    eq(#Biomes.Candidates("SomeModTask", { mushtree = "rare", cavelight = "never" }, true), 0, "nothing left")
     eq(#Biomes.Candidates("CentipedeCaveTask", {}, false), #Biomes.ANY, "matching off")
 end)
 
@@ -786,7 +936,7 @@ test("worldgen: Caves stones become presets for their task; forest stones stay v
     local cave = setmetatable({ location = "cave", overrides = { sapling = "rare" } }, { __index = Level })
     cave:ChooseSetPieces()
     local mud = Worldgen.PresetFromName(cave.chosen_tasks[1].set_pieces[1].name)
-    ok(mud == "shrine_green" or mud == "bulb_bed", "mud got " .. tostring(cave.chosen_tasks[1].set_pieces[1].name))
+    ok(mud == "mud_ferns" or mud == "mud_spires", "mud got " .. tostring(cave.chosen_tasks[1].set_pieces[1].name))
     eq(cave.chosen_tasks[1].set_pieces[2].name, "Other", "other set piece")
     eq(cave.chosen_tasks[2].set_pieces[1].name, "SaferTouchStones_fumarole_oasis", "fumarole")
     eq(cfg.overrides.sapling, "rare", "overrides kept for placement")
@@ -910,20 +1060,43 @@ test("worldgen: Convert falls back full -> smaller compact -> vanilla, and leave
     eq(calls[1], "vanilla:Maxwell1", "other layout")
 end)
 
-test("worldgen: the village keeps its hutch only in a room that has hutches", function()
-    local function hutches(node_id)
-        local obj = fake_layouts(99)
-        Worldgen.WrapConvert(obj, { overrides = {} }, wenv(3))
+test("worldgen: the room decides the scene at placement", function()
+    local function place(node_id, item, cfg, seed)
+        local obj, calls = fake_layouts(99)
+        Worldgen.WrapConvert(obj, cfg or { overrides = {}, match_biome = true }, wenv((seed or 3) * 7919 + 13))
         local add = add_fn()
-        obj.Convert(node_id, "SaferTouchStones_meadow_village", add)
+        obj.Convert(node_id, item, add)
         eq(#add.args.entitiesOut.resurrectionstone, 1, node_id .. " stones")
-        ok(add.args.entitiesOut.grass ~= nil, node_id .. " has no plants")
-        return add.args.entitiesOut.rabbithouse ~= nil and #add.args.entitiesOut.rabbithouse or 0
+        local out = {}
+        for prefab, list in pairs(add.args.entitiesOut) do out[prefab] = #list end
+        return out, calls
     end
-    eq(hutches("RabbitTown:2:RabbitArea"), 1, "rabbit room")
-    eq(hutches("RabbitCity:0:RabbitCity"), 1, "city room")
-    eq(hutches("RabbitTown:BG_3:BGSinkhole"), 0, "background room")
-    eq(hutches("RabbitTown:1:PitRoom"), 0, "pit room")
+    -- A rocky room, though the task drew something else: one small tree, no other fungus.
+    for seed = 1, 30 do
+        local out = place("RockyLand:3:RockyPlains", "SaferTouchStones_shrine_blue", nil, seed)
+        eq(out.mushtree_small, 1, "rocky trees") eq(out.mushtree_tall, nil, "blue trees in the rocky room")
+        eq(out.blue_mushroom, nil, "caps in the rocky room") eq(out.cave_fern, nil, "ferns in the rocky room")
+        eq(out.grass, 6, "rocky grass") eq(out.sapling, 6, "rocky saplings")
+    end
+    -- SpiderLand: the sinkhole room gets the shaft, the bat room the tree.
+    eq(place("SpiderLand:0:SpiderIncursion", "SaferTouchStones_lone").cavelight, 1, "sinkhole room shaft")
+    local bats = place("SpiderLand:BG_4:SpidersAndBats", "SaferTouchStones_lone")
+    eq(bats.cavelight, nil, "bat room shaft") eq(bats.mushtree_small, 1, "bat room tree")
+    -- The village: a hutch room in a rabbit town, about half the time.
+    local n = 0
+    for seed = 1, 40 do
+        n = n + (place("RabbitTown:2:RabbitArea", "SaferTouchStones_meadow", nil, seed).rabbithouse or 0)
+        eq(place("RabbitTown:BG_3:BGSinkhole", "SaferTouchStones_meadow", nil, seed).rabbithouse, nil, "background room hutch")
+        eq(place("RabbitTown:1:PitRoom", "SaferTouchStones_meadow", nil, seed).rabbithouse, nil, "pit room hutch")
+        eq(place("RabbitSpiderWar:1:RabbitArea", "SaferTouchStones_meadow", nil, seed).rabbithouse, nil, "war hutch")
+    end
+    ok(n > 8 and n < 32, "hutches in " .. n .. " of 40 rabbit rooms")
+    -- World settings: a bat room whose tree is off gets the vanilla stone, not the task's shaft.
+    local out, calls = place("SpiderLand:1:SpidersAndBats", "SaferTouchStones_clearing", { overrides = { mushtree = "never" }, match_biome = true })
+    eq(calls[#calls], "vanilla:ResurrectionStone", "bat room fallback") eq(out.cavelight, nil, "bat room shaft")
+    -- Matching off: the scene drawn for the stone stays, whatever the room.
+    out = place("RockyLand:3:RockyPlains", "SaferTouchStones_shrine_blue", { overrides = {}, match_biome = false })
+    ok((out.mushtree_tall or 0) >= 3, "matching off")
 end)
 
 test("worldgen: compact layouts fit 5 tiles, full ones 7", function()

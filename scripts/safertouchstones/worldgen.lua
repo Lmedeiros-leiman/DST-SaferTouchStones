@@ -11,9 +11,6 @@ local Worldgen = {}
 Worldgen.PREFIX = "SaferTouchStones_"
 Worldgen.FUMAROLE = "CentipedeCaveTask"
 Worldgen.VANILLA = "ResurrectionStone"
--- Rooms whose own contents include rabbit hutches (map/rooms/cave/rabbits.lua).
--- The rabbit tasks also hold pit and background rooms that have none.
-Worldgen.HUTCH_ROOMS = { RabbitArea = true, RabbitTown = true, RabbitCity = true, RabbitSinkhole = true }
 Worldgen.FUMAROLE_ROOMS = { VentsRoom = true, RockTreeRoom = true, VentsRoom_exit = true }
 
 -- World setting multipliers below default (forest_map.lua MULTIPLY).
@@ -36,48 +33,24 @@ end
 -------------------------------------------------------------------------------
 -- Layout
 
-Worldgen.MARGIN = 0.25 -- tiles kept between an item and the edge of the reserved square
-
--- A shift c in [lo, hi] with c - f a whole number, nearest the middle; nil if none.
-local function shift(lo, hi, f)
-    if lo > hi then return nil end
-    local c = math.floor((lo + hi) / 2 - f + 0.5) + f
-    if c < lo then c = c + 1 elseif c > hi then c = c - 1 end
-    if c < lo - 1e-9 or c > hi + 1e-9 then return nil end
-    return c
-end
+Worldgen.MARGIN = Presets.MARGIN -- tiles kept between an item and the edge of the reserved square
 
 -- One layout table for ReserveAndPlaceLayout. `vanilla` is the vanilla
 -- ResurrectionStone layout: its 2x2 ground patch goes under the stone, and the
 -- ground matrix covers the whole preset so the reservation does too. Nothing
 -- else is painted: the rest of the square keeps the biome's own floor.
 --
--- An item at layout x lands on ground column N/2 + 0.5 + x. The stone keeps a
--- tile corner (as in vanilla, N = 2) when N/2 + its x is a whole number, so for
--- odd N the stone sits on a half tile of the layout. The smallest N wins.
+-- An item at layout x lands on ground column N/2 + 0.5 + x. The square is the
+-- one the scene's needed items fix (Presets.Square): the dressing was placed
+-- inside it, so it is also the smallest that holds everything.
 function Worldgen.BuildLayout(name, id, opts, vanilla, env)
     local built = Presets.Build(id, opts)
-
-    local minx, maxx, miny, maxy = math.huge, -math.huge, math.huge, -math.huge
-    for _, it in ipairs(built.items) do
-        it.tx, it.ty = it.x / 4, it.z / 4 -- TILE_SCALE
-        minx, maxx = math.min(minx, it.tx), math.max(maxx, it.tx)
-        miny, maxy = math.min(miny, it.ty), math.max(maxy, it.ty)
-    end
-
-    local N, cx, cy = 2, nil, nil
-    while true do
-        local half, f = N / 2 - Worldgen.MARGIN, (N / 2) % 1
-        cx = shift(maxx - half, minx + half, f)
-        cy = shift(maxy - half, miny + half, f)
-        if cx ~= nil and cy ~= nil then break end
-        N = N + 1
-    end
+    local N, cx, cy = built.square.N, built.square.cx, built.square.cy
 
     local layout = {}
     for _, it in ipairs(built.items) do
         layout[it.prefab] = layout[it.prefab] or {}
-        table.insert(layout[it.prefab], { x = it.tx - cx, y = it.ty - cy })
+        table.insert(layout[it.prefab], { x = it.x / Presets.TILE - cx, y = it.z / Presets.TILE - cy })
     end
 
     local ground = {}
@@ -105,7 +78,8 @@ function Worldgen.BuildLayout(name, id, opts, vanilla, env)
 end
 
 -------------------------------------------------------------------------------
--- Level:ChooseSetPieces: each Caves stone becomes a preset for its task.
+-- Level:ChooseSetPieces: each Caves stone becomes a preset for its task. The
+-- task is all that is known here; the room refines it at placement.
 
 function Worldgen.Rename(level, cfg, env)
     if level.location ~= "cave" then
@@ -225,12 +199,20 @@ function Worldgen.WrapConvert(obj_layout, cfg, env)
         if id == nil then
             return Convert(node_id, item, addEntity)
         end
-        -- Node ids end in the room's name ("RabbitTown:2:RabbitArea"). The
-        -- village's hutch goes only into a room that has hutches of its own.
-        if id == "meadow_village" and not Worldgen.HUTCH_ROOMS[tostring(node_id):match("([^:]*)$")] then
-            id = "meadow"
+        -- Node ids are "task:number:room" ("RabbitTown:2:RabbitArea"). The room
+        -- is known only now, and it decides the scene: a task mixes rooms that
+        -- grow different things.
+        if cfg.match_biome then
+            local node = tostring(node_id)
+            local room = node:match("([^:]*)$")
+            id = Biomes.Scene(node:match("^([^:]*)"), room, id, cfg.overrides, env.rng)
+            if id == nil then
+                env.print("SaferTouchStones: no scene for room " .. room .. " with this world's settings, placing the vanilla stone")
+                return Convert(node_id, Worldgen.VANILLA, addEntity)
+            end
             item = Worldgen.PREFIX .. id
         end
+        env.print("SaferTouchStones: " .. id .. " for node " .. tostring(node_id))
         local out = addEntity.args.entitiesOut
         local function stones() return out.resurrectionstone ~= nil and #out.resurrectionstone or 0 end
         local function try(layout)
