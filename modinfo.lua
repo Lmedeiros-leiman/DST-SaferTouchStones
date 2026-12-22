@@ -2,12 +2,12 @@ name = "Safer Touch Stones"
 description = [[In the Caves, a player revived at a Touch Stone gets a fair start.
 
 - Charlie waits until you stand up: the darkness timer starts when the wake-up ends, not during it.
-- Tentacles within 16 units of a Caves Touch Stone are moved out of that circle.
+- Tentacles near a Caves Touch Stone are moved away from it. In new Caves worlds so are spider dens, spider holes, dropper webs, bat caves and slurtle mounds.
 - New Caves worlds: every Touch Stone sits in a small scene that fits the room it's in, with a light on the stone and grass and saplings for a few torches scattered around it.
 
-The surroundings come from world generation, so only worlds created with the mod have them. The Charlie fix works on any world.]]
+The surroundings come from world generation, so only worlds created with the mod have them. The Charlie fix and the tentacle fix work on any world.]]
 author = "Frytura"
-version = "0.1.0"
+version = "0.2.0"
 
 icon_atlas = "modicon.xml"
 icon = "modicon.tex"
@@ -52,5 +52,6 @@ configuration_options = {
     },
     toggle("surroundings", "Lucky surroundings", "New Caves worlds: Touch Stones generate with one light and torch plants nearby."),
     toggle("clear_tentacles", "No tentacles nearby", "Caves: tentacles within 16 units of a Touch Stone are moved just outside that circle. Works on existing worlds."),
-    toggle("match_biome", "Match biome", "Pick each stone's surroundings to fit its biome. Off: any preset."),
+    toggle("clear_nests", "No nests nearby", "New Caves worlds: spider dens, spider holes, dropper webs, bat caves and slurtle mounds generate away from Touch Stones."),
+    toggle("match_biome", "Match the room", "Pick each stone's surroundings to fit the room it is in. Off: any preset."),
 }

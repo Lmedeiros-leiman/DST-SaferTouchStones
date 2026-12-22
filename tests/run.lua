@@ -75,6 +75,53 @@ test("clear: off-ground spots are skipped for the nearest ground on the ring; no
     ok(lost.removed, "kept with nowhere to go")
 end)
 
+test("clear: moved tentacles are never stacked; a full ring sends them to the next one", function()
+    local all = {}
+    for i = 1, 40 do all[i] = tentacle(5 + i * 0.01, 0) end
+    local function is_free(x, z)
+        for _, t in ipairs(all) do if dist(t, { x = x, z = z }) < 2 then return false end end
+        return true
+    end
+    local moved, removed = Clear.Run(0, 0, all, is_free)
+    eq(moved, 40, "moved") eq(removed, 0, "removed")
+    for i = 1, 40 do
+        ok(dist(all[i], { x = 0, z = 0 }) > Clear.RADIUS, "still inside")
+        for j = 1, i - 1 do ok(dist(all[i], all[j]) >= 2 - EPS, "stacked") end
+    end
+end)
+
+test("clear: nests leave every stone's circle, keep their gaps and stay on ground", function()
+    local stones = { { x = 0, z = 0 }, { x = 30, z = 0 } }
+    local ents = { resurrectionstone = stones, spiderden = {}, batcave = {}, rabbithouse = { { x = 17, z = 0 } },
+        grass = { { x = 8, z = 0 } }, odd = { { id = 1 } } }
+    for i = 1, 6 do
+        ents.spiderden[i] = { x = 10 + i * 0.1, z = 1, data = i }
+        ents.batcave[i] = { x = -12, z = i * 0.1 }
+    end
+    ents.spiderden[7] = { x = 0, z = 21 } -- just outside: stays
+    local function is_ground(x, z) return z > -30 end
+    local moved, kept = Clear.Nests(ents, is_ground)
+    eq(moved, 12, "moved") eq(kept, 0, "kept")
+    eq(ents.spiderden[7].z, 21, "a den outside the circle moved") eq(ents.spiderden[3].data, 3, "den data")
+    eq(ents.grass[1].x, 8, "grass moved")
+    local nests = {}
+    for prefab, radius in pairs(Clear.NESTS) do
+        for _, n in ipairs(ents[prefab] or {}) do
+            nests[#nests + 1] = n
+            for _, s in ipairs(stones) do ok(dist(n, s) >= radius, prefab .. " in a circle") end
+            ok(is_ground(n.x, n.z - 2), prefab .. " off ground")
+            ok(dist(n, ents.rabbithouse[1]) >= Clear.OTHER_GAP, prefab .. " on the hutch")
+        end
+    end
+    for i = 1, #nests do for j = 1, i - 1 do ok(dist(nests[i], nests[j]) >= Clear.NEST_GAP, "nests stacked") end end
+    eq((Clear.Nests(ents, is_ground)), 0, "second run")
+    -- Nowhere to go: it stays, and is not lost.
+    local lone = { resurrectionstone = { { x = 0, z = 0 } }, batcave = { { x = 5, z = 0 } } }
+    moved, kept = Clear.Nests(lone, function() return false end)
+    eq(moved, 0, "moved off ground") eq(kept, 1, "kept") eq(lone.batcave[1].x, 5, "kept in place")
+    eq((Clear.Nests({ batcave = { { x = 0, z = 0 } } }, is_ground)), 0, "no stones")
+end)
+
 -------------------------------------------------------------------------------
 -- Feature 1: Charlie waits for the wake-up
 
@@ -915,7 +962,7 @@ GROUND_TYPES[5], GROUND_TYPES[7], GROUND_TYPES[9] = "SAVANNA", "FOREST", "WOODFL
 GROUND_TYPES[13], GROUND_TYPES[14], GROUND_TYPES[35], GROUND_TYPES[36] = "FUNGUS", "SINKHOLE", "FUNGUSRED", "FUNGUSGREEN"
 local function wenv(seed)
     return {
-        NODE_TYPE = NODE_TYPE, LAYOUT_STATIC = 0,
+        NODE_TYPE = NODE_TYPE, LAYOUT_STATIC = 0, TILES = { SINKHOLE = "SINKHOLE" },
         IsImpassableTile = function(tile) return tile == IMPASSABLE end,
         IsPrefabInactive = function() return false end,
         VanillaLayout = function() return { ground = { { 9, 9 }, { 9, 9 } }, ground_types = GROUND_TYPES } end,
@@ -968,7 +1015,8 @@ test("worldgen: the oasis goes to a background vent node, never mutating the sha
             for _, p in ipairs(t.set_pieces) do seen[#seen + 1] = p.name end
         end
     end
-    Worldgen.WrapStory(Story, wenv())
+    local cfg = {}
+    Worldgen.WrapStory(Story, cfg, wenv())
     local story = setmetatable({ rootNode = { GetChildren = function() return { task } end } }, { __index = Story })
     story:InsertAdditionalSetPieces()
     eq(table.concat(seen, ","), "SomeOtherPiece,ResurrectionStone", "vanilla saw the oasis, or missed a vanilla stone")
@@ -979,6 +1027,7 @@ test("worldgen: the oasis goes to a background vent node, never mutating the sha
     bg.data.terrain_contents = {}
     story:InsertAdditionalSetPieces({ task })
     eq(bg.data.terrain_contents.countstaticlayouts["SaferTouchStones_fumarole_oasis"], 1, "oasis on retry")
+    ok(cfg.nodes.CentipedeCaveTask == task.nodes, "nodes not kept for placement")
 end)
 
 test("worldgen: fumarole node order: vent rooms next, the nest only when nothing else fits", function()
@@ -1115,7 +1164,7 @@ test("worldgen: compact layouts fit 5 tiles, full ones 7", function()
     end
 end)
 
-test("worldgen: the ground covers every item and paints nothing but the wood under the stone", function()
+test("worldgen: the ground covers every item and paints only the wood under the stone, and the oasis's turf", function()
     local env = wenv()
     for seed = 1, 40 do
         for _, id in ipairs(IDS) do
@@ -1138,7 +1187,7 @@ test("worldgen: the ground covers every item and paints nothing but the wood und
                     for c = 1, N do
                         local v = layout.ground[r][c]
                         if v == 9 then wood = wood + 1 end
-                        ok(v == 0 or v == 9, id .. " painted tile " .. tostring(v))
+                        ok(v == 0 or v == 9 or (id == "fumarole_oasis" and layout.ground_types[v] == "SINKHOLE"), id .. " painted tile " .. tostring(v))
                     end
                 end
                 eq(wood, 4, id .. " wood tiles")
@@ -1148,6 +1197,80 @@ test("worldgen: the ground covers every item and paints nothing but the wood und
             end
         end
     end
+end)
+
+test("worldgen: the oasis's turf is one patch under everything alive, and no square", function()
+    local env = wenv()
+    local turf_tiles, runs = 0, 0
+    for seed = 1, 300 do
+        for _, compact in ipairs({ false, true }) do
+            local twiggy = seed % 2 == 0
+            local layout, built = Worldgen.BuildLayout("x", "fumarole_oasis", { rng = lcg(seed * 7919 + 13), compact = compact, twiggy = twiggy, twiggytree_active = twiggy }, env.VanillaLayout(), env)
+            local g, N = layout.ground, #layout.ground
+            for _, it in ipairs(built.items) do
+                if it.plant then
+                    local r = math.floor(N / 2 + it.z / 4 - built.square.cy) + 1
+                    local c = math.floor(N / 2 + it.x / 4 - built.square.cx) + 1
+                    ok(g[r][c] ~= 0, "a living plant on bare vent floor")
+                end
+            end
+            -- One patch: everything painted is reached from the first tile.
+            local total, first = 0, nil
+            for r = 1, N do for c = 1, N do if g[r][c] ~= 0 then total = total + 1 first = first or { r, c } end end end
+            local seen, queue, reached = {}, { first }, 0
+            while #queue > 0 do
+                local t = table.remove(queue)
+                local key = t[1] * 100 + t[2]
+                if not seen[key] and g[t[1]] ~= nil and (g[t[1]][t[2]] or 0) ~= 0 then
+                    seen[key] = true reached = reached + 1
+                    for _, d in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do queue[#queue + 1] = { t[1] + d[1], t[2] + d[2] } end
+                end
+            end
+            eq(reached, total, "turf in pieces")
+            if not compact then
+                ok(total < N * N, "the whole square painted")
+                runs = runs + 1 turf_tiles = turf_tiles + total / (N * N)
+            end
+        end
+    end
+    ok(turf_tiles / runs < 0.75, "turf covers " .. turf_tiles / runs .. " of the square")
+    eq(#GROUND_TYPES, 36, "vanilla's ground types changed")
+end)
+
+test("worldgen: a stone with no room moves to another room of its task, never one with set pieces of its own", function()
+    local function room(extra) local n = node("x", NODE_TYPE.Default) for k, v in pairs(extra or {}) do n.data[k] = v end return n end
+    local nodes = {
+        ["RockyLand:0:RockyPlains"] = room(),
+        ["RockyLand:1:SlurtleCanyon"] = room(),
+        ["RockyLand:2:RockyPlains"] = room({ entrance = true }),
+        ["RockyLand:3:RockyPlains"] = room({ value = IMPASSABLE }),
+        ["RockyLand:4:RockyPlains"] = room({ type = NODE_TYPE.Blank }),
+        ["RockyLand:5:RockyPlains"] = room({ terrain_contents = { countstaticlayouts = { TentaclePillar = 1 } } }),
+        ["RockyLand:6:RockyPlains"] = room({ terrain_contents_extra = { static_layouts = { "Exit" } } }),
+        ["RockyLand:7:RockyPlains"] = room({ required_prefabs = { "thing" } }),
+        ["RockyLand:BG_8:BGBatCaveRoom"] = room(),
+    }
+    local cfg = { overrides = {}, match_biome = true, nodes = { RockyLand = nodes } }
+    local ids = Worldgen.OtherRooms("RockyLand:0:RockyPlains", cfg, wenv())
+    table.sort(ids)
+    eq(table.concat(ids, " "), "RockyLand:1:SlurtleCanyon RockyLand:BG_8:BGBatCaveRoom", "rooms")
+    -- Only the bat room has space: the stone goes there, with that room's scene.
+    local obj = fake_layouts(99)
+    local Reserve = obj.ReserveAndPlaceLayout
+    obj.ReserveAndPlaceLayout = function(node_id, ...) if node_id == "RockyLand:BG_8:BGBatCaveRoom" then Reserve(node_id, ...) end end
+    Worldgen.WrapConvert(obj, cfg, wenv())
+    local add = add_fn()
+    obj.Convert("RockyLand:0:RockyPlains", "SaferTouchStones_lone_rocky", add)
+    local out = add.args.entitiesOut
+    eq(#out.resurrectionstone, 1, "stones") eq(#out.mushtree_small, 1, "tree")
+    eq(out.rock_flintless or out.rock_flintless_med or out.rock_flintless_low, nil, "boulders in the bat room")
+    -- No room anywhere: one vanilla stone, in the stone's own room.
+    local calls
+    obj, calls = fake_layouts(2)
+    Worldgen.WrapConvert(obj, cfg, wenv())
+    add = add_fn()
+    obj.Convert("RockyLand:0:RockyPlains", "SaferTouchStones_lone_rocky", add)
+    eq(calls[#calls], "vanilla:ResurrectionStone", "vanilla fallback") eq(#add.args.entitiesOut.resurrectionstone, 1, "fallback stones")
 end)
 
 test("worldgen: twiggy worlds get loose twigs scaled by the sapling setting", function()

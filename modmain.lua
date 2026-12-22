@@ -20,6 +20,7 @@ if GetModConfigData("charlie_waits") then
 end
 
 -- Feature 3: tentacles are pushed out of a circle around each Caves Touch Stone.
+-- Nests are moved at world generation (modworldgenmain.lua).
 if GetModConfigData("clear_tentacles") then
     local Clear = require("safertouchstones/clear")
 
@@ -27,10 +28,13 @@ if GetModConfigData("clear_tentacles") then
         return ent.prefab == "tentacle"
     end
 
-    -- Ground, and outside every Touch Stone's circle, not just this one's.
-    local function is_ground(x, z)
+    -- Ground, outside every Touch Stone's circle, not just this one's, and
+    -- nothing standing there: a moved tentacle is never stacked on anything.
+    local GAP = 2
+    local function is_free(x, z)
         return GLOBAL.TheWorld.Map:IsAboveGroundAtPoint(x, 0, z)
             and #GLOBAL.TheSim:FindEntities(x, 0, z, Clear.RADIUS, { "resurrector" }) == 0
+            and #GLOBAL.TheSim:FindEntities(x, 0, z, GAP, nil, { "INLIMBO", "NOBLOCK", "FX" }) == 0
     end
 
     local function ClearAround(inst)
@@ -42,7 +46,7 @@ if GetModConfigData("clear_tentacles") then
                 table.insert(tentacles, ent)
             end
         end
-        local moved, removed = Clear.Run(x, z, tentacles, is_ground)
+        local moved, removed = Clear.Run(x, z, tentacles, is_free)
         if moved + removed > 0 then
             print(string.format("[SaferTouchStones] Touch Stone at %d, %d: %d tentacles moved out, %d removed", x, z, moved, removed))
         end
