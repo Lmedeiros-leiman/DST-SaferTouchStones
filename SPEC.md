@@ -126,18 +126,20 @@ Every preset has:
 
 Rooms scatter tentacles and nests on their own, and some land in or next to a stone's scene: the first test world had two tentacles, 12 and 14 units from a swamp stone. A tentacle is hidden until it strikes and reaches 4 units (`tuning.lua`, `TENTACLE_ATTACK_DIST`).
 
+**The circle** is **12 units, 3 tiles**, for tentacles and nests alike (user decision, 2026-12-22): the stone's own area is safe, the cave starts right after it. It was 16 for tentacles and nests and 20 for spider dens.
+
 **Where things go.** Straight out, along their own bearing from the stone, to 1 unit past the circle. If that spot is taken, not ground, or inside another Touch Stone's circle, the ring is searched in 15° steps to both sides, nearest first, then up to five more rings, 4 units apart. Nothing is stacked: a spot must be free.
 
 **Tentacles** (`clear_tentacles`), when a Caves world loads:
 
-- Every `tentacle` within **16 units** of a Touch Stone. 16 covers the torch plants (within 10.5 units) plus the tentacle's 4-unit reach, with 1.5 to spare. Dressing in a corner of the square can stand further out; none of it is needed for a torch.
+- Every `tentacle` in the circle. It reaches 4 units, so nothing hits a player within 8 units (2 tiles) of the stone; the farthest torch plants (10.5 units) can be in reach of one.
 - A free spot has nothing within 2.5 units (the biggest obstacles' radius is 2, a tentacle's 0.25). A tentacle with no free spot on any ring is removed.
 - It is a runtime step, so it also works on worlds made before the mod. Tentacles never move, so after the first load there is nothing left to do.
 - Big Tentacles (`tentacle_pillar`) stay where they are: they are visible, and they are one end of a tunnel.
 
 **Nests** (`clear_nests`), at the end of world generation only:
 
-- Spider dens stay **12 units** out (user decision, 2026-12-22; 20 before). A den's webbing wakes its spiders and grows to 9 units (`SPIDERDEN_CREEP_RADIUS`), so a grown den at 12 can web some of the torch plants, up to 3 units from the stone; 20 kept it off them. Spider holes and dropper webs (webbing 5 units), bat caves and slurtle mounds stay 16 units out.
+- Spider dens, spider holes, dropper webs, bat caves and slurtle mounds. A den's webbing wakes its spiders and grows to 9 units (`SPIDERDEN_CREEP_RADIUS`), so a grown den just outside the circle can web part of the scene, up to 3 to 4 units from the stone. Accepted.
 - A free spot has land under the whole nest, 6 units to any other nest and 4.1 to anything else (both can have radius 2). A nest with no free spot stays where it is.
 - New worlds only: in a world already played, a den can be the player's own, or their farm. The step wraps `forest_map.Generate` and edits the finished entity list.
 - Not covered: the creatures themselves wander, and bats fly far. The fumarole's vent mites appear 10 to 16 units from a player wherever their spawner stands (`cave_vent_mite_spawner.lua`), so moving it would change nothing. Ruins nests don't matter; no stone generates there.

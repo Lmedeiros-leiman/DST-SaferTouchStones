@@ -12,22 +12,20 @@
 
 local Clear = {}
 
--- The torch plants stand at most 10.5 units from the stone and a tentacle
--- reaches 4 (TUNING.TENTACLE_ATTACK_DIST).
-Clear.RADIUS = 16
+-- 3 tiles: the stone's own area is safe and the cave starts right after it. A
+-- tentacle reaches 4 units (TUNING.TENTACLE_ATTACK_DIST), so 2 tiles are out
+-- of its reach.
+Clear.RADIUS = 12
 Clear.MARGIN = 1 -- moved things stand this far outside the circle
 Clear.STEPS = 24 -- ring positions tried, 15 degrees apart
 Clear.RINGS = 6  -- rings tried, RING_STEP apart
 Clear.RING_STEP = 4
 
--- Nests by prefab: how far from the stone they stay. A den may stand closer
--- than the rest (the author's choice): its webbing, which wakes its spiders,
--- grows to 9 units (TUNING.SPIDERDEN_CREEP_RADIUS) and can reach the torch
--- plants. The others' webbing reaches 5, or they have none.
+-- The nests. A spider den's webbing, which wakes its spiders, grows to 9 units
+-- (TUNING.SPIDERDEN_CREEP_RADIUS), so an old den can still web part of the scene.
 Clear.NESTS = {
-    spiderden = 12, spiderden_2 = 12, spiderden_3 = 12,
-    spiderhole = 16, dropperweb = 16,
-    batcave = 16, slurtlehole = 16,
+    spiderden = true, spiderden_2 = true, spiderden_3 = true,
+    spiderhole = true, dropperweb = true, batcave = true, slurtlehole = true,
 }
 Clear.NEST_GAP = 6  -- between two nests; a hole's collision radius is 2
 Clear.OTHER_GAP = 4.1 -- between a moved nest and anything else; the biggest obstacles' radius is 2 too
@@ -90,7 +88,7 @@ function Clear.Nests(ents, is_ground)
     table.sort(prefabs)
 
     for _, prefab in ipairs(prefabs) do
-        local radius = Clear.NESTS[prefab]
+        local radius = Clear.RADIUS
         for _, nest in ipairs(ents[prefab] or {}) do
             local stone
             for _, s in ipairs(stones) do

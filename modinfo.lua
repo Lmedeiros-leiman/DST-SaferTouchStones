@@ -51,7 +51,7 @@ configuration_options = {
         default = 0.2,
     },
     toggle("surroundings", "Lucky surroundings", "New Caves worlds: Touch Stones generate with one light and torch plants nearby."),
-    toggle("clear_tentacles", "No tentacles nearby", "Caves: tentacles within 16 units of a Touch Stone are moved just outside that circle. Works on existing worlds."),
-    toggle("clear_nests", "No nests nearby", "New Caves worlds: spider dens, spider holes, dropper webs, bat caves and slurtle mounds generate away from Touch Stones."),
+    toggle("clear_tentacles", "No tentacles nearby", "Caves: tentacles within 3 tiles of a Touch Stone are moved just outside that circle. Works on existing worlds."),
+    toggle("clear_nests", "No nests nearby", "New Caves worlds: spider dens, spider holes, dropper webs, bat caves and slurtle mounds generate at least 3 tiles from Touch Stones."),
     toggle("match_biome", "Match the room", "Pick each stone's surroundings to fit the room it is in. Off: any preset."),
 }

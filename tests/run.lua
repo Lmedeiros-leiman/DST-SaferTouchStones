@@ -96,7 +96,7 @@ test("clear: nests leave every stone's circle, keep their gaps and stay on groun
         grass = { { x = 8, z = 0 } }, odd = { { id = 1 } } }
     for i = 1, 6 do
         ents.spiderden[i] = { x = 10 + i * 0.1, z = 1, data = i }
-        ents.batcave[i] = { x = -12, z = i * 0.1 }
+        ents.batcave[i] = { x = -8, z = i * 0.1 }
     end
     ents.spiderden[7] = { x = 0, z = 21 } -- just outside: stays
     local function is_ground(x, z) return z > -30 end
@@ -105,10 +105,10 @@ test("clear: nests leave every stone's circle, keep their gaps and stay on groun
     eq(ents.spiderden[7].z, 21, "a den outside the circle moved") eq(ents.spiderden[3].data, 3, "den data")
     eq(ents.grass[1].x, 8, "grass moved")
     local nests = {}
-    for prefab, radius in pairs(Clear.NESTS) do
+    for prefab in pairs(Clear.NESTS) do
         for _, n in ipairs(ents[prefab] or {}) do
             nests[#nests + 1] = n
-            for _, s in ipairs(stones) do ok(dist(n, s) >= radius, prefab .. " in a circle") end
+            for _, s in ipairs(stones) do ok(dist(n, s) >= Clear.RADIUS, prefab .. " in a circle") end
             ok(is_ground(n.x + 2, n.z - 2), prefab .. " off ground")
             ok(dist(n, ents.rabbithouse[1]) >= Clear.OTHER_GAP, prefab .. " on the hutch")
         end
@@ -121,14 +121,14 @@ test("clear: nests leave every stone's circle, keep their gaps and stay on groun
     eq(moved, 0, "moved off ground") eq(kept, 1, "kept") eq(lone.batcave[1].x, 5, "kept in place")
     eq((Clear.Nests({ batcave = { { x = 0, z = 0 } } }, is_ground)), 0, "no stones")
     -- Two obstacles of radius 2 never overlap.
-    local pillar = { resurrectionstone = { { x = 0, z = 0 } }, spiderhole = { { x = 1, z = 0 } }, tentacle_pillar = { { x = 20.5, z = 0 } } }
+    local pillar = { resurrectionstone = { { x = 0, z = 0 } }, spiderhole = { { x = 1, z = 0 } }, tentacle_pillar = { { x = 16.5, z = 0 } } }
     Clear.Nests(pillar, function() return true end)
     ok(dist(pillar.spiderhole[1], pillar.tentacle_pillar[1]) >= 4, "a hole on a pillar")
     -- A cliff corner on the diagonal is not ground either.
     local cliff = { resurrectionstone = { { x = 1, z = 1 } }, spiderhole = { { x = 2, z = 2 } } }
-    Clear.Nests(cliff, function(x, z) return not (x >= 14 and z >= 14) end)
+    Clear.Nests(cliff, function(x, z) return not (x >= 11 and z >= 11) end)
     local h = cliff.spiderhole[1]
-    ok(dist(h, { x = math.max(14, h.x), z = math.max(14, h.z) }) >= 2, "a hole over a cliff corner")
+    ok(dist(h, { x = math.max(11, h.x), z = math.max(11, h.z) }) >= 2, "a hole over a cliff corner")
 end)
 
 -------------------------------------------------------------------------------
