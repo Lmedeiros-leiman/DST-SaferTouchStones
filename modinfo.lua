@@ -3,7 +3,7 @@ description = [[In the Caves, a player revived at a Touch Stone gets a fair star
 
 - Charlie waits until you stand up: the darkness timer starts when the wake-up ends, not during it.
 - Tentacles within 16 units of a Caves Touch Stone are moved out of that circle.
-- New Caves worlds: every Touch Stone sits in a small scene themed after its biome, with a light on the stone and grass and saplings for a few torches scattered around it.
+- New Caves worlds: every Touch Stone sits in a small scene that fits the room it's in, with a light on the stone and grass and saplings for a few torches scattered around it.
 
 The surroundings come from world generation, so only worlds created with the mod have them. The Charlie fix works on any world.]]
 author = "Frytura"
