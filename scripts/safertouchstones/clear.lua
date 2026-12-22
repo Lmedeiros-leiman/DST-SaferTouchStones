@@ -20,11 +20,12 @@ Clear.STEPS = 24 -- ring positions tried, 15 degrees apart
 Clear.RINGS = 6  -- rings tried, RING_STEP apart
 Clear.RING_STEP = 4
 
--- Nests by prefab: how far from the stone they stay. A den's webbing wakes its
--- spiders and grows to 9 units (TUNING.SPIDERDEN_CREEP_RADIUS), so a den keeps
--- it off the torch plants; the others' reaches 5, or they have none.
+-- Nests by prefab: how far from the stone they stay. A den may stand closer
+-- than the rest (the author's choice): its webbing, which wakes its spiders,
+-- grows to 9 units (TUNING.SPIDERDEN_CREEP_RADIUS) and can reach the torch
+-- plants. The others' webbing reaches 5, or they have none.
 Clear.NESTS = {
-    spiderden = 20, spiderden_2 = 20, spiderden_3 = 20,
+    spiderden = 12, spiderden_2 = 12, spiderden_3 = 12,
     spiderhole = 16, dropperweb = 16,
     batcave = 16, slurtlehole = 16,
 }

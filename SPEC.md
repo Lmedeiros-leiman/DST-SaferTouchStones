@@ -137,7 +137,7 @@ Rooms scatter tentacles and nests on their own, and some land in or next to a st
 
 **Nests** (`clear_nests`), at the end of world generation only:
 
-- Spider dens stay **20 units** out: a den's webbing wakes its spiders and grows to 9 units (`SPIDERDEN_CREEP_RADIUS`), so it stops short of the torch plants. Spider holes and dropper webs (webbing 5 units), bat caves and slurtle mounds stay 16 units out.
+- Spider dens stay **12 units** out (user decision, 2026-12-22; 20 before). A den's webbing wakes its spiders and grows to 9 units (`SPIDERDEN_CREEP_RADIUS`), so a grown den at 12 can web some of the torch plants, up to 3 units from the stone; 20 kept it off them. Spider holes and dropper webs (webbing 5 units), bat caves and slurtle mounds stay 16 units out.
 - A free spot has land under the whole nest, 6 units to any other nest and 4.1 to anything else (both can have radius 2). A nest with no free spot stays where it is.
 - New worlds only: in a world already played, a den can be the player's own, or their farm. The step wraps `forest_map.Generate` and edits the finished entity list.
 - Not covered: the creatures themselves wander, and bats fly far. The fumarole's vent mites appear 10 to 16 units from a player wherever their spawner stands (`cave_vent_mite_spawner.lua`), so moving it would change nothing. Ruins nests don't matter; no stone generates there.
