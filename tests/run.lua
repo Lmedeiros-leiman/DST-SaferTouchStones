@@ -109,7 +109,7 @@ test("clear: nests leave every stone's circle, keep their gaps and stay on groun
         for _, n in ipairs(ents[prefab] or {}) do
             nests[#nests + 1] = n
             for _, s in ipairs(stones) do ok(dist(n, s) >= radius, prefab .. " in a circle") end
-            ok(is_ground(n.x, n.z - 2), prefab .. " off ground")
+            ok(is_ground(n.x + 2, n.z - 2), prefab .. " off ground")
             ok(dist(n, ents.rabbithouse[1]) >= Clear.OTHER_GAP, prefab .. " on the hutch")
         end
     end
@@ -120,6 +120,15 @@ test("clear: nests leave every stone's circle, keep their gaps and stay on groun
     moved, kept = Clear.Nests(lone, function() return false end)
     eq(moved, 0, "moved off ground") eq(kept, 1, "kept") eq(lone.batcave[1].x, 5, "kept in place")
     eq((Clear.Nests({ batcave = { { x = 0, z = 0 } } }, is_ground)), 0, "no stones")
+    -- Two obstacles of radius 2 never overlap.
+    local pillar = { resurrectionstone = { { x = 0, z = 0 } }, spiderhole = { { x = 1, z = 0 } }, tentacle_pillar = { { x = 20.5, z = 0 } } }
+    Clear.Nests(pillar, function() return true end)
+    ok(dist(pillar.spiderhole[1], pillar.tentacle_pillar[1]) >= 4, "a hole on a pillar")
+    -- A cliff corner on the diagonal is not ground either.
+    local cliff = { resurrectionstone = { { x = 1, z = 1 } }, spiderhole = { { x = 2, z = 2 } } }
+    Clear.Nests(cliff, function(x, z) return not (x >= 14 and z >= 14) end)
+    local h = cliff.spiderhole[1]
+    ok(dist(h, { x = math.max(14, h.x), z = math.max(14, h.z) }) >= 2, "a hole over a cliff corner")
 end)
 
 -------------------------------------------------------------------------------
@@ -1214,7 +1223,7 @@ test("worldgen: the oasis's turf is one patch under everything alive, and no squ
                     ok(g[r][c] ~= 0, "a living plant on bare vent floor")
                 end
             end
-            -- One patch: everything painted is reached from the first tile.
+            -- One patch, joined by the wood floor: everything painted is reached from the first tile.
             local total, first = 0, nil
             for r = 1, N do for c = 1, N do if g[r][c] ~= 0 then total = total + 1 first = first or { r, c } end end end
             local seen, queue, reached = {}, { first }, 0
@@ -1271,6 +1280,19 @@ test("worldgen: a stone with no room moves to another room of its task, never on
     add = add_fn()
     obj.Convert("RockyLand:0:RockyPlains", "SaferTouchStones_lone_rocky", add)
     eq(calls[#calls], "vanilla:ResurrectionStone", "vanilla fallback") eq(#add.args.entitiesOut.resurrectionstone, 1, "fallback stones")
+    -- Not even the vanilla stone fits in its own room: it goes to another one,
+    -- with a scene and without one.
+    for _, overrides in ipairs({ {}, { mushtree = "never" } }) do
+        obj = fake_layouts(2)
+        local Vanilla, at = obj.Convert, nil
+        obj.Convert = function(node_id, ...)
+            if node_id ~= "RockyLand:0:RockyPlains" then at = node_id Vanilla(node_id, ...) end
+        end
+        Worldgen.WrapConvert(obj, { overrides = overrides, match_biome = true, nodes = cfg.nodes }, wenv())
+        add = add_fn()
+        obj.Convert("RockyLand:0:RockyPlains", "SaferTouchStones_lone_rocky", add)
+        eq(#(add.args.entitiesOut.resurrectionstone or {}), 1, "vanilla stone lost") ok(at ~= nil, "not moved")
+    end
 end)
 
 test("worldgen: twiggy worlds get loose twigs scaled by the sapling setting", function()

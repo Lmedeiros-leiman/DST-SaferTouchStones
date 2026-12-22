@@ -37,7 +37,7 @@ Worldgen.MARGIN = Presets.MARGIN -- tiles kept between an item and the edge of t
 
 -- Turf where something lives: the tiles along the sides of the wood floor,
 -- every tile a living plant stands on, and the tiles between those and the
--- stone, so it is one patch. Its outline follows the plants, never a square.
+-- stone, so it is one patch around the wood floor. Its outline follows the plants, never a square.
 -- `v` is the turf's index in the ground types; (row, col) is the wood floor's
 -- first tile.
 function Worldgen.PaintTurf(ground, items, square, row, col, v)
@@ -315,10 +315,23 @@ function Worldgen.WrapConvert(obj_layout, cfg, env)
             return false
         end
 
+        -- The vanilla stone, here or in the first other room that has space for
+        -- its 2x2 tiles: vanilla drops a set piece that doesn't fit.
+        local function vanilla()
+            local before = stones()
+            Convert(node_id, Worldgen.VANILLA, addEntity)
+            if stones() > before then return end
+            for _, other in ipairs(Worldgen.OtherRooms(node_id, cfg, env)) do
+                Convert(other, Worldgen.VANILLA, addEntity)
+                if stones() > before then return end
+            end
+            env.print("SaferTouchStones: no room for a Touch Stone anywhere around node " .. tostring(node_id))
+        end
+
         local id = scene(node_id)
         if id == nil then
             env.print("SaferTouchStones: no scene for node " .. tostring(node_id) .. " with this world's settings, placing the vanilla stone")
-            return Convert(node_id, Worldgen.VANILLA, addEntity)
+            return vanilla()
         end
         if place(node_id, id) then return end
         -- No room here: another room of the same task, with that room's scene.
@@ -329,8 +342,8 @@ function Worldgen.WrapConvert(obj_layout, cfg, env)
                 return
             end
         end
-        env.print("SaferTouchStones: " .. id .. " didn't fit in node " .. tostring(node_id) .. " or its neighbours, placing the vanilla stone")
-        return Convert(node_id, Worldgen.VANILLA, addEntity)
+        env.print("SaferTouchStones: " .. id .. " didn't fit in node " .. tostring(node_id) .. " or another room, placing the vanilla stone")
+        return vanilla()
     end
 end
 

@@ -30,7 +30,7 @@ if GetModConfigData("clear_tentacles") then
 
     -- Ground, outside every Touch Stone's circle, not just this one's, and
     -- nothing standing there: a moved tentacle is never stacked on anything.
-    local GAP = 2
+    local GAP = 2.5 -- the biggest obstacles' radius is 2, a tentacle's 0.25
     local function is_free(x, z)
         return GLOBAL.TheWorld.Map:IsAboveGroundAtPoint(x, 0, z)
             and #GLOBAL.TheSim:FindEntities(x, 0, z, Clear.RADIUS, { "resurrector" }) == 0

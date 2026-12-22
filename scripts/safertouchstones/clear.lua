@@ -29,7 +29,7 @@ Clear.NESTS = {
     batcave = 16, slurtlehole = 16,
 }
 Clear.NEST_GAP = 6  -- between two nests; a hole's collision radius is 2
-Clear.OTHER_GAP = 3 -- between a moved nest and anything else
+Clear.OTHER_GAP = 4.1 -- between a moved nest and anything else; the biggest obstacles' radius is 2 too
 
 -- The spot for a thing at (x, z): on the ring around the stone nearest its own
 -- bearing where is_free(x, z), else on the next ring out. nil if there is none.
@@ -100,9 +100,10 @@ function Clear.Nests(ents, is_ground)
                     for _, s in ipairs(stones) do
                         if near(x, z, s, radius) then return false end
                     end
-                    -- The nest is up to 2 units wide: its rim needs ground too.
-                    if not (is_ground(x, z) and is_ground(x + 2, z) and is_ground(x - 2, z)
-                        and is_ground(x, z + 2) and is_ground(x, z - 2)) then
+                    -- A nest's radius is up to 2. The corners of the 4-unit square
+                    -- around it touch every 4-unit tile it stands on.
+                    if not (is_ground(x + 2, z + 2) and is_ground(x + 2, z - 2)
+                        and is_ground(x - 2, z + 2) and is_ground(x - 2, z - 2)) then
                         return false
                     end
                     for other, list in pairs(ents) do
