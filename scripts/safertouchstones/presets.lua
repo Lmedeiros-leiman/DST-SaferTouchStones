@@ -10,7 +10,8 @@
 -- else that needs a light at night, the one small tree is all the fungus
 -- there is. The torch plants are scattered in small groups around the stone,
 -- one torch's worth of them where the light reaches. No ground is painted but
--- the stone's own wood floor: the biome's floor stays.
+-- the stone's own wood floor: the biome's floor stays. The fumarole's oasis is the
+-- exception: its living plants stand on turf.
 --
 -- The layout reserves a square, and the cave grows nothing of its own inside
 -- it. The square is sized by what the scene needs (the stone, the light, the
@@ -394,6 +395,7 @@ P.meadow_reeds = meadow({
 P.clearing = meadow({})
 -- The fumarole's one pocket of life: withered at the rim, alive under the beam.
 P.fumarole_oasis = meadow({
+    turf = "SINKHOLE", -- see Worldgen.PaintTurf
     decor = {
         { "cave_fern_withered", { 5, 8 }, out_at(6.5), cluster = { 2, 4 }, spread = 1.3 },
         -- At the beam's edge, so the beam lights them by day.
