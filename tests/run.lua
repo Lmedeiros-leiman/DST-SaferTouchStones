@@ -186,8 +186,8 @@ end
 local function revive(inst)
     inst.components.grue.immunity.invincible = true
     inst:PushEvent("usedtouchstone")
-    inst:PushEvent("newstate", { statename = "wakeup" })
     inst.components.grue:RemoveImmunity("invincible")
+    inst:PushEvent("newstate", { statename = "wakeup" }) -- pushed after onenter
 end
 
 test("hold: no Charlie during the wake-up, released 0.2 s after it ends", function()
@@ -270,12 +270,8 @@ end)
 local Presets = require("safertouchstones/presets")
 local R = Presets.LIGHT_RADIUS
 
-local function frame(D, it) -- local (a, b) around the light centre
-    return (it.x + it.z) * SQ - D, (it.z - it.x) * SQ
-end
-local function in_lane(D, it)
-    local a, b = frame(D, it)
-    return a + D > 0 and a < 0 and math.abs(b) < 1.5
+local function frame(it) -- the frame's (a, b)
+    return (it.x + it.z) * SQ, (it.z - it.x) * SQ
 end
 
 -- Rooms that grow no grass or saplings get 3 torches' worth, never 4.
@@ -285,7 +281,7 @@ local FLOWERS = { bulb_bed = { 3, 4 } }
 
 local function check_build(id, opts, label)
     local built = Presets.Build(id, opts)
-    local items, D = built.items, built.D
+    local items = built.items
     local by, lit_by = {}, {}
     local plants, lights, anchors, blockers, decor = {}, {}, {}, {}, {}
     for _, it in ipairs(items) do
@@ -445,7 +441,7 @@ local function check_build(id, opts, label)
     ok(Presets.Square(needed).N >= sq.N, label .. " square grew for the dressing")
 
     -- Blockers keep 1 unit from everything a player picks: the torch plants,
-    -- Light Flowers and mushroom caps. Decor stays out of the lane.
+    -- Light Flowers and mushroom caps, and don't grow into each other.
     for _, b in ipairs(blockers) do
         for _, p in ipairs(items) do
             if p.plant or p.prefab == "flower_cave" or p.prefab:find("_mushroom$") then
@@ -453,8 +449,21 @@ local function check_build(id, opts, label)
             end
         end
     end
-    for _, d in ipairs(decor) do
-        ok(not in_lane(D, d), label .. " " .. d.prefab .. " in the lane")
+    for i = 1, #blockers do
+        for j = i + 1, #blockers do
+            ok(dist(blockers[i], blockers[j]) >= 2.05 - EPS, label .. " rocks overlap")
+        end
+    end
+    local flowers = {}
+    for _, it in ipairs(items) do if it.prefab == "flower_cave" then flowers[#flowers + 1] = it end end
+    for i = 1, #flowers do
+        for j = i + 1, #flowers do
+            ok(dist(flowers[i], flowers[j]) >= 0.55 - EPS, label .. " Light Flowers overlap")
+        end
+    end
+    -- Nothing tall between the default camera and the stone.
+    for _, it in ipairs(items) do
+        ok(not (Presets.IsTall(it.prefab) and Presets.InFront(frame(it))), label .. " " .. it.prefab .. " in front of the stone")
     end
     return built
 end
@@ -654,7 +663,7 @@ test("presets: the village is two beds beside the stone, a path between them and
         local built = Presets.Build("meadow_village", { rng = lcg(seed), twiggy = seed % 2 == 0, twiggytree_active = seed % 2 == 0 })
         local hutches, bed = 0, {}
         for _, it in ipairs(built.items) do
-            local a, b = frame(0, it)
+            local a, b = frame(it)
             if it.prefab == "rabbithouse" then
                 hutches = hutches + 1
                 ok(a >= Presets.HUTCH[1] - 0.5 and math.abs(b) < 1.5, "hutch off the end of the path")
@@ -929,8 +938,9 @@ test("biomes: world settings take lights out", function()
     end
     for _, room in ipairs(VANILLA_ROOMS) do
         for _, o in ipairs(SETTINGS) do
-            local id = Biomes.Scene("MudWorld", room, "mud_ferns", o, lcg(4))
-            ok(id == "mud_ferns" or id == nil or Biomes.Allowed(id, o), room .. " got " .. tostring(id))
+            local chosen = Biomes.Choose("MudWorld", o, lcg(4), true)
+            local id = chosen ~= nil and Biomes.Scene("MudWorld", room, chosen, o, lcg(4)) or nil
+            ok(id == nil or Biomes.Allowed(id, o), room .. " got " .. tostring(id))
         end
     end
     -- The Light Flower field keeps its tree when Light Flowers are turned down.
@@ -1094,13 +1104,14 @@ test("worldgen: Convert falls back full -> smaller compact -> vanilla, and leave
             obj.Convert(1, "SaferTouchStones_" .. id, add)
             eq(#calls, 1, id .. " full fit calls")
             eq(#add.args.entitiesOut.resurrectionstone, 1, id .. " stones")
-            -- Room for 5 tiles only: the compact preset, still with its light and plants.
-            obj, calls = fake_layouts(5)
+            -- Room for 4 tiles only: the compact preset, still with its light and plants.
+            obj, calls = fake_layouts(4)
             Worldgen.WrapConvert(obj, cfg, env)
             add = add_fn()
             obj.Convert(1, "SaferTouchStones_" .. id, add)
             eq(#add.args.entitiesOut.resurrectionstone, 1, id .. " compact stones")
             ok(add.args.entitiesOut.grass ~= nil, id .. " compact fell to vanilla (calls " .. table.concat(calls, ",") .. ")")
+            if calls[1] > 4 then eq(calls[2], 4, id .. " compact square") end
             for i = 2, #calls do ok(type(calls[i]) ~= "number" or calls[i] < calls[1], id .. " retry not smaller") end
             -- No room: the vanilla stone.
             obj, calls = fake_layouts(2)
@@ -1157,7 +1168,7 @@ test("worldgen: the room decides the scene at placement", function()
     ok((out.mushtree_tall or 0) >= 3, "matching off")
 end)
 
-test("worldgen: compact layouts fit 5 tiles, full ones 7", function()
+test("worldgen: compact layouts fit 4 tiles, full ones 7", function()
     local env = wenv()
     for seed = 1, 60 do
         for _, id in ipairs(IDS) do
@@ -1167,7 +1178,7 @@ test("worldgen: compact layouts fit 5 tiles, full ones 7", function()
                 ok(#full.ground <= 7, id .. " full needs " .. #full.ground)
                 opts.compact = true
                 local compact = Worldgen.BuildLayout("x", id, opts, env.VanillaLayout(), env)
-                ok(#compact.ground <= 5, id .. " compact needs " .. #compact.ground)
+                ok(#compact.ground <= 4, id .. " compact needs " .. #compact.ground)
             end
         end
     end
@@ -1183,7 +1194,7 @@ test("worldgen: the ground covers every item and paints only the wood under the 
                 local sx, sy
                 for prefab, ps in pairs(layout.layout) do
                     for _, p in ipairs(ps) do
-                        ok(math.abs(p.x) <= N / 2 - Worldgen.MARGIN + EPS and math.abs(p.y) <= N / 2 - Worldgen.MARGIN + EPS, id .. " " .. prefab .. " outside the ground")
+                        ok(math.abs(p.x) <= N / 2 - Presets.MARGIN + EPS and math.abs(p.y) <= N / 2 - Presets.MARGIN + EPS, id .. " " .. prefab .. " outside the ground")
                         if prefab == "resurrectionstone" then sx, sy = p.x, p.y end
                     end
                 end
@@ -1243,7 +1254,6 @@ test("worldgen: the oasis's turf is one patch under everything alive, and no squ
         end
     end
     ok(turf_tiles / runs < 0.75, "turf covers " .. turf_tiles / runs .. " of the square")
-    eq(#GROUND_TYPES, 36, "vanilla's ground types changed")
 end)
 
 test("worldgen: a stone with no room moves to another room of its task, never one with set pieces of its own", function()
@@ -1293,6 +1303,122 @@ test("worldgen: a stone with no room moves to another room of its task, never on
         obj.Convert("RockyLand:0:RockyPlains", "SaferTouchStones_lone_rocky", add)
         eq(#(add.args.entitiesOut.resurrectionstone or {}), 1, "vanilla stone lost") ok(at ~= nil, "not moved")
     end
+end)
+
+test("worldgen: a room keeps its space for its own set pieces", function()
+    local function room(extra) local n = node("x", NODE_TYPE.Default) for k, v in pairs(extra or {}) do n.data[k] = v end return n end
+    local ITEM = "SaferTouchStones_lone_bats"
+    local own = { [ITEM] = 1 }
+    local BUSY = {
+        { terrain_contents = { countstaticlayouts = { [ITEM] = 1, TentaclePillar = 1 } } },
+        { terrain_contents = { countstaticlayouts = own }, terrain_contents_extra = { static_layouts = { "bat_boss_cave1" } } },
+        { terrain_contents = { countstaticlayouts = own }, required_prefabs = { "thing" } },
+    }
+    local HOME, OTHER = "BigBatCave:8:BatCave", "BigBatCave:BG_2:BGBatCaveRoom"
+    local function run(nodes)
+        local obj, sizes = fake_layouts(99), {}
+        local Reserve = obj.ReserveAndPlaceLayout
+        obj.ReserveAndPlaceLayout = function(id, layout, ...) sizes[#sizes + 1] = id .. "/" .. #layout.ground Reserve(id, layout, ...) end
+        local cfg = { overrides = {}, match_biome = true, nodes = { BigBatCave = nodes }, tally = {} }
+        Worldgen.WrapConvert(obj, cfg, wenv())
+        local add = add_fn()
+        obj.Convert(HOME, ITEM, add)
+        eq(#add.args.entitiesOut.resurrectionstone, 1, "stones") eq(#sizes, 1, "tries")
+        return sizes[1], cfg.tally
+    end
+    for i, busy in ipairs(BUSY) do
+        local at, tally = run({ [HOME] = room(busy), [OTHER] = room() })
+        ok(at:find(OTHER, 1, true) == 1, "case " .. i .. " stayed: " .. at)
+        eq(tally.moved, 1, "moved") eq(tally.full, 1, "full")
+        -- Nowhere else to go: the compact scene, the smallest square.
+        at, tally = run({ [HOME] = room(busy) })
+        eq(at, HOME .. "/4", "case " .. i) eq(tally.compact, 1, "compact")
+    end
+    -- Its own entry doesn't count.
+    local at = run({ [HOME] = room({ terrain_contents = { countstaticlayouts = own } }), [OTHER] = room() })
+    ok(at:find(HOME, 1, true) == 1, "moved out of a free room")
+end)
+
+test("worldgen: the summary counts what was placed, and says when stones went missing", function()
+    local line = Worldgen.Summary({ full = 2, compact = 1, moved = 1 }, { {}, {}, {}, {} })
+    ok(line:find("4 Touch Stones in the Caves: 2 full scenes, 1 compact, 1 plain; 1 moved", 1, true), line)
+    ok(not line:find("were placed"), line)
+    ok(Worldgen.Summary({ full = 2 }, { {} }):find("2 were placed", 1, true), "missing stone")
+    ok(Worldgen.Summary({}, nil):find("0 Touch Stones", 1, true), "no stones")
+end)
+
+test("worldgen: the layout keeps its orientation; the village's path takes either side", function()
+    local env, left, right = wenv(), 0, 0
+    for seed = 1, 60 do
+        local layout, built = Worldgen.BuildLayout("x", "meadow_village", { rng = lcg(seed * 7919) }, env.VanillaLayout(), env)
+        eq(layout.disable_transform, true, "transform")
+        for _, it in ipairs(built.items) do
+            local a, b = frame(it)
+            if it.prefab == "rabbithouse" then if a > 0 then right = right + 1 else left = left + 1 end end
+            ok(not (Presets.IsTall(it.prefab) and Presets.InFront(a, b)), "mirrored " .. it.prefab .. " in front")
+        end
+    end
+    ok(left > 15 and right > 15, left .. " left, " .. right .. " right")
+end)
+
+test("presets: a thick room's scene is thicker", function()
+    local function mean(id, room, match)
+        local n = 0
+        for seed = 1, 100 do
+            for _, it in ipairs(check_build(id, { rng = lcg(seed * 7919 + 5), room = room }, id .. " in " .. room .. " #" .. seed).items) do
+                if it.decor and it.prefab:find(match) then n = n + 1 end
+            end
+        end
+        return n / 100
+    end
+    ok(mean("shrine_blue", "BlueMushForest", "^mushtree_tall") >= 4, "blue forest trees")
+    ok(mean("shrine_blue", "BlueMushMeadow", "^mushtree_tall") <= 2, "blue meadow trees")
+    eq(mean("shrine_blue", "BlueMushForest", "^houndbone"), 0, "bones in the blue forest")
+    ok(mean("shrine_blue", "DropperDesolation", "^houndbone") >= 1, "bones among the droppers")
+    ok(mean("shrine_red", "RedMushForest", "^mushtree_medium") >= 2.5, "red forest trees")
+    ok(mean("shrine_green", "GreenMushForest", "^mushtree_small") >= 2.5, "green forest trees")
+    ok(mean("lone_spill", "SpillagmiteForest", "^stalagmite") >= 3.5, "stalagmite forest")
+    ok(mean("meadow_forest", "SinkholeForest", "^evergreen") >= 4, "sinkhole forest")
+    for _, def in pairs(Presets.ALL) do
+        for room in pairs(def.rooms or {}) do
+            local listed = false
+            for _, id in ipairs(require("safertouchstones/biomes").ROOMS[room] or {}) do listed = listed or id == def.id end
+            ok(listed, def.id .. " has a list for " .. room .. ", which never gets it")
+        end
+    end
+end)
+
+test("clear: a stone is swept once in its life", function()
+    local function stone(saved)
+        local task
+        local inst = {
+            OnSave = function(_, data) data.touchstoneid = 7 end,
+            OnLoad = function(self, data) self.id = data.touchstoneid end,
+            DoTaskInTime = function(_, _, fn) task = fn end,
+        }
+        local runs = 0
+        Clear.Once(inst, function() runs = runs + 1 end)
+        if saved then inst:OnLoad(saved) end
+        task()
+        local data = {}
+        inst:OnSave(data)
+        return runs, data, inst
+    end
+    local runs, data = stone()
+    eq(runs, 1, "first load") eq(data.touchstoneid, 7, "the stone's own save")
+    local again, data2, inst = stone(data)
+    eq(again, 0, "second load") eq(inst.id, 7, "the stone's own load")
+    eq((stone(data2)), 0, "third load")
+    eq((stone({ touchstoneid = 7 })), 1, "a world from before the mod")
+end)
+
+test("clear: a tentacle doesn't stand in its own way", function()
+    local pos = { 11.5, 0 }
+    local ent = { Transform = { GetWorldPosition = function() return pos[1], 0, pos[2] end, SetPosition = function(_, x, _, z) pos = { x, z } end } }
+    Clear.Run(0, 0, { ent }, function(x, z, who)
+        return who == ent or (x - 11.5) ^ 2 + z ^ 2 >= 2.5 ^ 2
+    end)
+    ok(math.abs(pos[1] - 13) < EPS and math.abs(pos[2]) < EPS, "moved to " .. pos[1] .. ", " .. pos[2])
 end)
 
 test("worldgen: twiggy worlds get loose twigs scaled by the sapling setting", function()

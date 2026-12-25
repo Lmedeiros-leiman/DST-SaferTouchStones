@@ -5,9 +5,13 @@ description = [[In the Caves, a player revived at a Touch Stone gets a fair star
 - Tentacles near a Caves Touch Stone are moved away from it. In new Caves worlds so are spider dens, spider holes, dropper webs, bat caves and slurtle mounds.
 - New Caves worlds: every Touch Stone sits in a small scene that fits the room it's in, with a light on the stone and grass and saplings for a few torches scattered around it.
 
-The surroundings come from world generation, so only worlds created with the mod have them. The Charlie fix and the tentacle fix work on any world.]]
+The surroundings come from world generation, so only worlds created with the mod have them. The Charlie fix and the tentacle fix work on any world.
+
+Stones under a light shaft are dark at cave night, as shafts always are: wait for cave day before you revive there.
+
+Dedicated servers: enable the mod on the Caves shard, before the Caves are generated.]]
 author = "Frytura"
-version = "0.2.0"
+version = "0.3.0"
 
 icon_atlas = "modicon.xml"
 icon = "modicon.tex"
@@ -51,7 +55,7 @@ configuration_options = {
         default = 0.2,
     },
     toggle("surroundings", "Lucky surroundings", "New Caves worlds: Touch Stones generate with one light and torch plants nearby."),
-    toggle("clear_tentacles", "No tentacles nearby", "Caves: tentacles within 3 tiles of a Touch Stone are moved just outside that circle. Works on existing worlds."),
-    toggle("clear_nests", "No nests nearby", "New Caves worlds: spider dens, spider holes, dropper webs, bat caves and slurtle mounds generate at least 3 tiles from Touch Stones."),
-    toggle("match_biome", "Match the room", "Pick each stone's surroundings to fit the room it is in. Off: any preset."),
+    toggle("clear_tentacles", "No tentacles nearby", "Caves: tentacles within 3 tiles of a Touch Stone are moved out of that circle, once per stone; one with no free ground to go to is removed. Works on existing worlds."),
+    toggle("clear_nests", "No nests nearby", "New Caves worlds: spider dens, spider holes, dropper webs, bat caves and slurtle mounds within 3 tiles of a Touch Stone are moved away. One with no free ground to go to stays."),
+    toggle("match_biome", "Match the room", "Pick each stone's surroundings to fit the room it is in. Off: one of seven basic scenes, wherever the stone is."),
 }
