@@ -48,9 +48,9 @@ function Clear.Spot(sx, sz, x, z, radius, is_free)
     return nil
 end
 
--- sx, sz: the stone. tentacles: entities to check. is_free(x, z): whether a
--- tentacle may stand there (ground, unoccupied, outside other stones'
--- circles). One with nowhere to go is removed. Returns how many were moved
+-- sx, sz: the stone. tentacles: entities to check. is_free(x, z, ent): whether
+-- that tentacle may stand there (ground, unoccupied by anything but itself,
+-- outside other stones' circles). One with nowhere to go is removed. Returns how many were moved
 -- and removed.
 function Clear.Run(sx, sz, tentacles, is_free)
     local moved, removed = 0, 0
@@ -58,7 +58,7 @@ function Clear.Run(sx, sz, tentacles, is_free)
         local x, _, z = ent.Transform:GetWorldPosition()
         local dx, dz = x - sx, z - sz
         if dx * dx + dz * dz < Clear.RADIUS * Clear.RADIUS then
-            local nx, nz = Clear.Spot(sx, sz, x, z, Clear.RADIUS, is_free)
+            local nx, nz = Clear.Spot(sx, sz, x, z, Clear.RADIUS, function(fx, fz) return is_free(fx, fz, ent) end)
             if nx ~= nil then
                 ent.Transform:SetPosition(nx, 0, nz)
                 moved = moved + 1
@@ -69,6 +69,26 @@ function Clear.Run(sx, sz, tentacles, is_free)
         end
     end
     return moved, removed
+end
+
+-- Runs fn(inst) once in a stone's life, when the world has loaded: the stone's
+-- save remembers it. Tentacles that come later are a player's (the book On
+-- Tentacles) and stay.
+function Clear.Once(inst, fn)
+    local OnSave, OnLoad = inst.OnSave, inst.OnLoad
+    inst.OnSave = function(inst, data, ...)
+        data.safertouchstones_cleared = inst._safertouchstones_cleared
+        if OnSave ~= nil then return OnSave(inst, data, ...) end
+    end
+    inst.OnLoad = function(inst, data, ...)
+        inst._safertouchstones_cleared = data ~= nil and data.safertouchstones_cleared or nil
+        if OnLoad ~= nil then return OnLoad(inst, data, ...) end
+    end
+    inst:DoTaskInTime(0, function()
+        if inst._safertouchstones_cleared then return end
+        inst._safertouchstones_cleared = true
+        fn(inst)
+    end)
 end
 
 -- ents: a generated world's entities, { prefab = { {x, z, ...}, ... } }.

@@ -33,8 +33,6 @@ end
 -------------------------------------------------------------------------------
 -- Layout
 
-Worldgen.MARGIN = Presets.MARGIN -- tiles kept between an item and the edge of the reserved square
-
 -- Turf where something lives: the tiles along the sides of the wood floor,
 -- every tile a living plant stands on, and the tiles between those and the
 -- stone, so it is one patch around the wood floor. Its outline follows the plants, never a square.
@@ -76,6 +74,10 @@ end
 -- inside it, so it is also the smallest that holds everything.
 function Worldgen.BuildLayout(name, id, opts, vanilla, env)
     local built = Presets.Build(id, opts)
+    -- The game would turn and flip the layout at random; the presets do their
+    -- own rolls and keep tall trees out of the default camera's view of the
+    -- stone. Only the village's path has a fixed side: half of them swap it.
+    if Presets.ALL[id].path ~= nil and opts.rng() < 0.5 then Presets.Mirror(built) end
     local N, cx, cy = built.square.N, built.square.cx, built.square.cy
 
     local layout = {}
@@ -111,6 +113,7 @@ function Worldgen.BuildLayout(name, id, opts, vanilla, env)
         name = name,
         type = env.LAYOUT_STATIC,
         scale = 1,
+        disable_transform = true,
         layout = layout,
         ground_types = ground_types,
         ground = ground,
@@ -221,31 +224,42 @@ end
 -------------------------------------------------------------------------------
 -- obj_layout.Convert: build the preset, fall back so a stone is never lost.
 
-function Worldgen.PlaceOpts(cfg, env, compact)
+function Worldgen.PlaceOpts(cfg, env, compact, room)
     local overrides = cfg.overrides or {}
     return {
         rng = env.rng,
         compact = compact,
+        room = room,
         twiggy = env.IsPrefabInactive("sapling"),
         twiggytree_active = not env.IsPrefabInactive("twiggytree"),
         sapling_mult = LOW_MULT[overrides.sapling] or 1,
     }
 end
 
+-- Whether a room has set pieces or required things of its own, which the
+-- stone's square could crowd out. `own` is the stone's own entry.
+function Worldgen.Occupied(node, own)
+    local data = node ~= nil and node.data or {}
+    local contents, extra = data.terrain_contents or {}, data.terrain_contents_extra or {}
+    for name in pairs(contents.countstaticlayouts or {}) do
+        if name ~= own then return true end
+    end
+    return next(extra.static_layouts or {}) ~= nil or next(data.required_prefabs or {}) ~= nil
+end
+
+local function task_nodes(node_id, cfg)
+    return (cfg.nodes or {})[tostring(node_id):match("^([^:]*)")] or {}
+end
+
 -- The other rooms of a node's task a stone may move to, in random order: no
--- entrance, no wall, and no room with set pieces or required things of its own
--- that the stone's square could crowd out.
+-- entrance, no wall, and no occupied room.
 function Worldgen.OtherRooms(node_id, cfg, env)
-    local nodes = (cfg.nodes or {})[tostring(node_id):match("^([^:]*)")] or {}
     local ids = {}
-    for id, node in pairs(nodes) do
+    for id, node in pairs(task_nodes(node_id, cfg)) do
         local data = node.data or {}
-        local contents, extra = data.terrain_contents, data.terrain_contents_extra
         if id ~= node_id and not data.entrance and data.type ~= env.NODE_TYPE.Blank
-            and not env.IsImpassableTile(data.value) and contents ~= nil
-            and next(contents.countstaticlayouts or {}) == nil
-            and next(extra ~= nil and extra.static_layouts or {}) == nil
-            and next(data.required_prefabs or {}) == nil then
+            and not env.IsImpassableTile(data.value) and data.terrain_contents ~= nil
+            and not Worldgen.Occupied(node) then
             ids[#ids + 1] = id
         end
     end
@@ -255,6 +269,20 @@ function Worldgen.OtherRooms(node_id, cfg, env)
         ids[i], ids[j] = ids[j], ids[i]
     end
     return ids
+end
+
+-- One line for the server log when the Caves are done. `stones` are the
+-- generated world's.
+function Worldgen.Summary(tally, stones)
+    local n = stones ~= nil and #stones or 0
+    local full, compact = tally.full or 0, tally.compact or 0
+    local placed = full + compact + (tally.vanilla or 0)
+    local line = string.format("SaferTouchStones: %d Touch Stones in the Caves: %d full scenes, %d compact, %d plain; %d moved to another room",
+        n, full, compact, math.max(0, n - full - compact), tally.moved or 0)
+    if n < placed then
+        line = line .. string.format(". %d were placed: another mod or the terrain removed some", placed)
+    end
+    return line
 end
 
 -- env.VanillaLayout() returns the vanilla ResurrectionStone layout. It is asked
@@ -268,6 +296,8 @@ function Worldgen.WrapConvert(obj_layout, cfg, env)
             return Convert(node_id, item, addEntity)
         end
         local out = addEntity.args.entitiesOut
+        local tally = cfg.tally or {}
+        local function count(what) tally[what] = (tally[what] or 0) + 1 end
         local function stones() return out.resurrectionstone ~= nil and #out.resurrectionstone or 0 end
 
         -- Node ids are "task:number:room" ("RabbitTown:2:RabbitArea"). The room
@@ -279,7 +309,8 @@ function Worldgen.WrapConvert(obj_layout, cfg, env)
             return Biomes.Scene(node:match("^([^:]*)"), node:match("([^:]*)$"), chosen, cfg.overrides, env.rng)
         end
         -- The scene `id` in one room, full or else compact; true if it fit.
-        local function place(node, id)
+        local function place(node, id, compact_only)
+            local room = cfg.match_biome and tostring(node):match("([^:]*)$") or nil
             local name = Worldgen.PREFIX .. id
             local function try(layout)
                 local before = stones()
@@ -288,7 +319,7 @@ function Worldgen.WrapConvert(obj_layout, cfg, env)
                 return stones() > before
             end
             local function build(compact)
-                local ok, layout = pcall(Worldgen.BuildLayout, name, id, Worldgen.PlaceOpts(cfg, env, compact), env.VanillaLayout(), env)
+                local ok, layout = pcall(Worldgen.BuildLayout, name, id, Worldgen.PlaceOpts(cfg, env, compact, room), env.VanillaLayout(), env)
                 if not ok then
                     env.print("SaferTouchStones: " .. tostring(layout))
                     return nil
@@ -296,19 +327,17 @@ function Worldgen.WrapConvert(obj_layout, cfg, env)
                 return layout
             end
 
-            local full = build(false)
+            local full = not compact_only and build(false) or nil
             if full ~= nil and try(full) then
+                count("full")
                 env.print("SaferTouchStones: " .. id .. " for node " .. tostring(node))
                 return true
             end
             -- The compact version is only worth a try where it needs a smaller
-            -- square: take the smallest of a few rolls.
-            local compact
-            for _ = 1, 5 do
-                local layout = build(true)
-                if layout ~= nil and (compact == nil or #layout.ground < #compact.ground) then compact = layout end
-            end
+            -- square.
+            local compact = build(true)
             if compact ~= nil and (full == nil or #compact.ground < #full.ground) and try(compact) then
+                count("compact")
                 env.print("SaferTouchStones: " .. id .. " (compact) for node " .. tostring(node))
                 return true
             end
@@ -320,10 +349,10 @@ function Worldgen.WrapConvert(obj_layout, cfg, env)
         local function vanilla()
             local before = stones()
             Convert(node_id, Worldgen.VANILLA, addEntity)
-            if stones() > before then return end
+            if stones() > before then return count("vanilla") end
             for _, other in ipairs(Worldgen.OtherRooms(node_id, cfg, env)) do
                 Convert(other, Worldgen.VANILLA, addEntity)
-                if stones() > before then return end
+                if stones() > before then count("vanilla") return count("moved") end
             end
             env.print("SaferTouchStones: no room for a Touch Stone anywhere around node " .. tostring(node_id))
         end
@@ -333,15 +362,20 @@ function Worldgen.WrapConvert(obj_layout, cfg, env)
             env.print("SaferTouchStones: no scene for node " .. tostring(node_id) .. " with this world's settings, placing the vanilla stone")
             return vanilla()
         end
-        if place(node_id, id) then return end
-        -- No room here: another room of the same task, with that room's scene.
+        -- A room with set pieces of its own keeps its space for them: vanilla
+        -- drops a piece that doesn't fit, and starts the world over when the
+        -- piece was a required one (the bat boss's cave).
+        local occupied = Worldgen.Occupied(task_nodes(node_id, cfg)[node_id], item)
+        if not occupied and place(node_id, id) then return end
+        -- Another room of the same task, with that room's scene.
         for _, other in ipairs(Worldgen.OtherRooms(node_id, cfg, env)) do
             local other_id = scene(other)
             if other_id ~= nil and place(other, other_id) then
-                env.print("SaferTouchStones: moved there, no room in " .. tostring(node_id))
-                return
+                env.print("SaferTouchStones: moved there, " .. (occupied and "a set piece needs the space" or "no room") .. " in " .. tostring(node_id))
+                return count("moved")
             end
         end
+        if occupied and place(node_id, id, true) then return end
         env.print("SaferTouchStones: " .. id .. " didn't fit in node " .. tostring(node_id) .. " or another room, placing the vanilla stone")
         return vanilla()
     end
