@@ -3,7 +3,7 @@ description = [[In the Caves, a player revived at a Touch Stone gets a fair star
 
 - Charlie waits until you stand up: the darkness timer starts when the wake-up ends, not during it.
 - Tentacles near a Caves Touch Stone are moved away from it. In new Caves worlds so are spider dens, spider holes, dropper webs, bat caves and slurtle mounds.
-- New Caves worlds: every Touch Stone sits in a small scene that fits the room it's in, with a light on the stone and grass and saplings for a few torches scattered around it.
+- New Caves worlds: a Touch Stone sits in a small scene that fits the room it's in, with a light on or beside the platform and grass and saplings for a few torches scattered around it. Where there is no room for a scene, the stone stays as in the normal game.
 
 The surroundings come from world generation, so only worlds created with the mod have them. The Charlie fix and the tentacle fix work on any world.
 
