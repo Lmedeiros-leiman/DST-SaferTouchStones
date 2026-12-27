@@ -1,0 +1,38 @@
+You get revived at a Touch Stone in the Caves, and Charlie kills you before you find a light. This mod gives you a fair chance to get back on your feet.
+
+[h1]What it does[/h1]
+[list]
+[*][b]Charlie waits until you stand up.[/b] Normally the darkness timer runs while you are still waking up. With the mod it starts 0.2 seconds after you can move.
+[*][b]Light and torch supplies nearby.[/b] There is a light on or beside the platform. Most stones get enough grass and saplings for 3 or 4 torches, scattered around the platform. Stones in tight spots get 2.
+[*][b]The surroundings match the area.[/b] A stone in a blue mushroom forest stands among blue mushtrees. One in the rocky caves has boulders, and one in the fumaroles gets a small oasis. In rabbit towns you may find a stone with garden beds and a path to a rabbit hutch.
+[*][b]No tentacles or nests on top of you.[/b] Tentacles, spider dens, spider holes, dropper webs, bat caves and slurtle mounds within 3 tiles of a stone are moved away. A nest with nowhere to go stays. A tentacle with nowhere to go is removed.
+[/list]
+
+It only helps with the first few seconds. Beyond those 3 tiles the Caves are as dangerous as ever.
+
+[h1]Do I need a new world?[/h1]
+[list]
+[*][b]Existing worlds:[/b] Charlie waits, and tentacles are moved away once per stone.
+[*][b]New worlds:[/b] everything. The scenes and the moved nests are part of world generation, so the mod must be on before the Caves are created.
+[/list]
+
+[h1]Good to know[/h1]
+[list]
+[*]Some stones are lit by a light shaft, which goes dark at cave night. Wait for cave day before you revive there.
+[*]If there is no room for a scene, the stone stays as it is in the normal game.
+[*]Only Touch Stones in the Caves change.
+[*]The mod uses only things already in the game, with no new items or creatures.
+[/list]
+
+[h1]Options[/h1]
+You can turn each of these off:
+[list]
+[*]Charlie waits for wake-up, with 0 to 1 second of extra time
+[*]Lucky surroundings
+[*]No tentacles nearby
+[*]No nests nearby
+[*]Match the room
+[/list]
+
+[h1]Servers[/h1]
+Only the server needs the mod. Players joining do not have to download it. On a dedicated server, enable it on the Caves shard before the Caves are generated.

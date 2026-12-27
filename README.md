@@ -26,6 +26,7 @@ Design, numbers and the game-script facts behind them: [SPEC.md](SPEC.md).
 
 | File | What |
 |---|---|
+| `workshop/` | The Workshop page: `description.txt` (Steam formatting) and `preview.png`, an in-game shot with staged lighting. Not part of the upload folder |
 | `modmain.lua` | Runtime wiring: `usedtouchstone` on Caves players, the tentacle sweep on Caves Touch Stones |
 | `modworldgenmain.lua` | World generation wiring: the scenes and the nests |
 | `scripts/safertouchstones/hold.lua` | The Charlie hold |
