@@ -45,6 +45,14 @@ Presets.NEAR_TREE = { 6.3, 6.8 } -- a shrine's one tree by the platform: just of
 Presets.FAR_TREE = { 6.8, 8 }    -- its other trees, out on the cave floor
 Presets.COMPACT_TREE = { 6.3, 7.2 } -- the compact form's second tree, past the opposite corner
 Presets.TREE_GAP = 2.5           -- minimum distance between two mushroom trees
+-- A scene marked `airy` keeps its pieces further apart, in the full form.
+Presets.AIRY = {
+    tree = 5,    -- between two mushroom trees
+    lit = 1.4,   -- between two of the lit plants
+    trunk = 1.2, -- from a lit plant to its tree's trunk
+    other = 2.6, -- from any other plant to a trunk
+    decor = 1.6, -- from a tree or a rock to the rest of the dressing and the plants
+}
 Presets.PIGHEAD = 4
 Presets.TORCHES = { { 3, 70 }, { 4, 30 } }
 Presets.BARREN_TORCHES = 3 -- where no grass or sapling grows, every one of them is foreign
@@ -167,7 +175,8 @@ local function place_plants(rng, jobs)
                     if job[3].ok(a, b) then
                         local free = true
                         for _, p in ipairs(placed) do
-                            if dist(a, b, p.a, p.b) < Presets.SPACING then free = false break end
+                            local gap = job.lit and p.lit and job.gap or Presets.SPACING
+                            if dist(a, b, p.a, p.b) < gap then free = false break end
                         end
                         if free then
                             placed[#placed + 1] = { prefab = job[1], a = a, b = b, plant = true, lit = job.lit, bed = job.bed, group = job.group }
@@ -221,6 +230,7 @@ end
 --   rest stand within `spread` of it. Decor is dressing: a piece with no free
 --   spot is left out. A `needed` piece is placed before the square is sized,
 --   and the square grows to hold it.
+-- airy: the pieces keep further apart (Presets.AIRY).
 -- torches: a fixed number of torches' worth of plants, where it isn't rolled.
 
 local function shaft() return { { "cavelight", 0, 0, anchor = true } } end
@@ -240,7 +250,8 @@ local BULB_GAP = 0.55 -- between two of them
 -- plants grow under it. The other two stand further out, one on each side of
 -- it, at their own angles and distances, never as mirror images. The compact
 -- form keeps one of them, past the opposite corner, so it uses the two side ones.
-local function grove(prefab)
+local function grove(prefab, airy)
+    local gap = airy and Presets.AIRY.tree or Presets.TREE_GAP
     return function(rng, compact)
         local c = pick(rng, compact and SIDES or CORNERS)
         local r, slip = rand(rng, Presets.NEAR_TREE[1], Presets.NEAR_TREE[2]), rand(rng, -0.5, 0.5)
@@ -263,9 +274,12 @@ local function grove(prefab)
             end
             repeat
                 t1, t2 = rand(rng, math.rad(75), math.rad(165)), rand(rng, math.rad(75), math.rad(165))
-            until math.abs(t1 - t2) >= math.rad(15) and not in_front(t1) and not in_front(-t2)
+            until math.abs(t1 - t2) >= math.rad(15) and (not airy or t1 + t2 <= math.rad(315)) and not in_front(t1) and not in_front(-t2)
             tree(t1, Presets.FAR_TREE)
-            tree(-t2, Presets.FAR_TREE)
+            repeat
+                out[4] = nil
+                tree(-t2, Presets.FAR_TREE)
+            until dist(out[3][2], out[3][3], out[4][2], out[4][3]) >= gap
         end
         return out
     end
@@ -465,7 +479,7 @@ end
 -- forest of that colour. The dressing is that forest's own: no ferns in the
 -- blue or the red, which grow none.
 local function shrine(prefab, def)
-    def.lights = grove(prefab)
+    def.lights = grove(prefab, def.airy)
     def.plants = under_tree
     return def
 end
@@ -482,12 +496,13 @@ P.shrine_blue = shrine("mushtree_tall", {
         DropperDesolation = { outer("mushtree_tall", 1, 1), caps("blue_mushroom", 1, 2), BONES },
     },
 })
-local RED_THICK = { outer("mushtree_medium", 3, 5), caps("red_mushroom", 1, 2) } -- grows 5
+local RED_THICK = { outer("mushtree_medium", 2, 3), caps("red_mushroom", 1, 2) } -- grows 5, the grove included
 P.shrine_red = shrine("mushtree_medium", {
+    airy = true,
     decor = { rocks(2, 4, unpack(SHORT)), caps("red_mushroom") },
     rooms = {
         BGRedMush = RED_THICK, RedMushForest = RED_THICK,
-        RedSpiderForest = { outer("mushtree_medium", 2, 3), rocks(1, 2, unpack(SHORT)), caps("red_mushroom", 1, 2) },
+        RedSpiderForest = { outer("mushtree_medium", 1, 2), rocks(1, 2, unpack(SHORT)), caps("red_mushroom", 1, 2) },
         StalagmiteForest = { rocks(3, 5, unpack(SHORT)), caps("red_mushroom", 1, 2) },
     },
 })
@@ -572,6 +587,7 @@ function Presets.Build(id, opts)
     local lit = math.min(n, 2 * Presets.LIT_TORCHES)
     local reach = opts.compact and Presets.COMPACT_RING or Presets.RING
     local path = not opts.compact and def.path or nil
+    local airy = not opts.compact and def.airy and Presets.AIRY or nil
 
     local lights = def.lights(rng, opts.compact)
     local ctx = { lights = lights, opts = opts, rng = rng }
@@ -582,22 +598,23 @@ function Presets.Build(id, opts)
     end
 
     -- Off the wood floor, off the path, clear of the lights' trunks.
-    local function clear(a, b)
+    local function clear(a, b, trunk)
         if not off_wood(a, b) or on_path(a, b) then return false end
         for _, l in ipairs(lights) do
-            if not is_shaft(l[1]) and dist(a, b, l[2], l[3]) < TRUNK then return false end
+            local gap = airy ~= nil and is_tree(l[1]) and trunk or TRUNK
+            if not is_shaft(l[1]) and dist(a, b, l[2], l[3]) < gap then return false end
         end
         return true
     end
     -- Around the stone, every direction, inside the ring.
     local function in_ring(a, b)
-        return a * a + b * b <= reach * reach and clear(a, b)
+        return a * a + b * b <= reach * reach and clear(a, b, airy and airy.other)
     end
     -- The lit group follows its light, which can stand past the ring on a
     -- diagonal: it keeps inside the square the ring fills, so the layout
     -- grows no bigger.
     local function in_square(a, b)
-        return math.max(math.abs(a - b), math.abs(a + b)) * SQ <= reach and clear(a, b)
+        return math.max(math.abs(a - b), math.abs(a + b)) * SQ <= reach and clear(a, b, airy and airy.trunk)
     end
 
     -- The lit plants: one group in the light.
@@ -606,6 +623,7 @@ function Presets.Build(id, opts)
         local reg = job[3]
         job[3] = region(reg.a0, reg.b0, reg.R, function(a, b) return reg.ok(a, b) and in_square(a, b) end)
         job.lit = true
+        job.gap = airy and airy.lit
     end
     local left = n - lit
     if path ~= nil and def.beds ~= nil then
@@ -739,6 +757,16 @@ function Presets.Build(id, opts)
         for _, d in ipairs(def.rooms ~= nil and def.rooms[opts.room] or def.decor or {}) do decor[#decor + 1] = d end
     end
 
+    -- The gap an airy scene adds between a new piece of dressing and q.
+    local function air(p, q)
+        if airy == nil then return 0 end
+        if is_tree(p.prefab) and is_tree(q.prefab) then return airy.tree end
+        if (is_tree(p.prefab) and q.plant) or (is_tree(q.prefab) and p.plant) then return airy.other end
+        local pb, qb = Presets.BLOCKERS[p.prefab], Presets.BLOCKERS[q.prefab]
+        if is_tree(p.prefab) or is_tree(q.prefab) or (pb ~= nil) ~= (qb ~= nil) then return airy.decor end
+        return 0
+    end
+
     local twiggy_trees = 0
     -- One decor piece of prefab at a spot from `at`; true when it found one.
     local function place_decor(d, prefab, at)
@@ -757,7 +785,7 @@ function Presets.Build(id, opts)
             end
             if free then
                 for _, q in ipairs(placed) do
-                    if dist(a, b, q.a, q.b) < gap_between(me, q) then free = false break end
+                    if dist(a, b, q.a, q.b) < math.max(gap_between(me, q), air(me, q)) then free = false break end
                 end
             end
             if free then

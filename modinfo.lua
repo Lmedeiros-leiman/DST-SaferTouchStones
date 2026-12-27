@@ -11,7 +11,7 @@ Stones under a light shaft are dark at cave night, as shafts always are: wait fo
 
 Dedicated servers: enable the mod on the Caves shard, before the Caves are generated.]]
 author = "Frytura"
-version = "0.3.0"
+version = "0.3.1"
 
 icon_atlas = "modicon.xml"
 icon = "modicon.tex"

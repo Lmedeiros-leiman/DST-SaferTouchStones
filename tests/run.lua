@@ -1361,6 +1361,30 @@ test("worldgen: the layout keeps its orientation; the village's path takes eithe
     ok(left > 15 and right > 15, left .. " left, " .. right .. " right")
 end)
 
+test("presets: the red shrine has air: plants off the trunks, trees and rocks apart", function()
+    local A = Presets.AIRY
+    local function tree(p) return p:find("^mushtree") ~= nil end
+    for _, room in ipairs({ "BGRedMush", "RedSpiderForest", "StalagmiteForest", "FungusNoiseMeadow" }) do
+        local trees = 0
+        for seed = 1, 300 do
+            local items = Presets.Build("shrine_red", { rng = lcg(seed * 23 + 7), room = room }).items
+            for i, p in ipairs(items) do
+                if tree(p.prefab) then trees = trees + 1 end
+                for j = i + 1, #items do
+                    local q = items[j]
+                    local d, want = dist(p, q), 0
+                    if tree(p.prefab) and tree(q.prefab) then want = A.tree
+                    elseif p.lit and q.lit then want = A.lit
+                    elseif (tree(p.prefab) and q.lit) or (tree(q.prefab) and p.lit) then want = A.trunk
+                    elseif (tree(p.prefab) and q.plant) or (tree(q.prefab) and p.plant) then want = A.other end
+                    ok(d >= want - EPS, room .. " " .. p.prefab .. " and " .. q.prefab .. " " .. d .. " apart, seed " .. seed)
+                end
+            end
+        end
+        if room == "BGRedMush" then ok(trees / 300 >= 5, "thick red room only has " .. trees / 300 .. " trees") end
+    end
+end)
+
 test("presets: a thick room's scene is thicker", function()
     local function mean(id, room, match)
         local n = 0
@@ -1375,7 +1399,7 @@ test("presets: a thick room's scene is thicker", function()
     ok(mean("shrine_blue", "BlueMushMeadow", "^mushtree_tall") <= 2, "blue meadow trees")
     eq(mean("shrine_blue", "BlueMushForest", "^houndbone"), 0, "bones in the blue forest")
     ok(mean("shrine_blue", "DropperDesolation", "^houndbone") >= 1, "bones among the droppers")
-    ok(mean("shrine_red", "RedMushForest", "^mushtree_medium") >= 2.5, "red forest trees")
+    ok(mean("shrine_red", "RedMushForest", "^mushtree_medium") >= 2, "red forest trees")
     ok(mean("shrine_green", "GreenMushForest", "^mushtree_small") >= 2.5, "green forest trees")
     ok(mean("lone_spill", "SpillagmiteForest", "^stalagmite") >= 3.5, "stalagmite forest")
     ok(mean("meadow_forest", "SinkholeForest", "^evergreen") >= 4, "sinkhole forest")
