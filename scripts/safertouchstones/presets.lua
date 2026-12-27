@@ -65,6 +65,19 @@ local LIGHT_RADIUS = {
 }
 Presets.LIGHT_RADIUS = LIGHT_RADIUS
 
+-- The default camera looks at the stone along the frame's b axis, from its
+-- positive end (Worldgen.BuildLayout keeps the game from turning the layout).
+-- Nothing tall stands in this wedge: it would cover the stone, or a player
+-- waking up on it.
+local FRONT_HALF, FRONT_REACH = math.tan(math.rad(30)), 11.5
+local TALL_ONES = { evergreen = true, twiggytree = true, marsh_tree = true, rabbithouse = true }
+function Presets.InFront(a, b)
+    return b > 0 and math.abs(a) < b * FRONT_HALF and a * a + b * b < FRONT_REACH * FRONT_REACH
+end
+function Presets.IsTall(prefab)
+    return TALL_ONES[prefab] or prefab:find("^mushtree") ~= nil
+end
+
 -- Entities with physics radius 1 (rocks, stalagmites) keep a 1 unit gap to plants.
 Presets.BLOCKERS = {
     stalagmite = true, stalagmite_med = true, stalagmite_low = true,
@@ -199,7 +212,8 @@ end
 --   group. The sapling job's prefab is "sapling"; Build swaps it in twiggy
 --   worlds.
 -- decor: { {prefab, count, at, light = bool, cluster = {lo, hi}, spread = r,
---   needed = bool} }. prefab is a name, a list to pick from, or function(ctx).
+--   needed = bool} }. `rooms` holds other lists, by room name, for rooms that
+--   grow much more or less than the scene's usual one. prefab is a name, a list to pick from, or function(ctx).
 --   count is a number or {lo, hi}. at(rng, ctx) returns one candidate spot;
 --   Build keeps it off the wood floor, off everything placed before it and
 --   inside the reserved square (ctx.box). With `cluster`, the count is split
@@ -211,21 +225,24 @@ end
 
 local function shaft() return { { "cavelight", 0, 0, anchor = true } } end
 
--- The wood floor's four corners lie on the frame's axes.
-local CORNERS = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } }
+-- The wood floor's corners lie on the frame's axes. The fourth, (0, 1), is the
+-- one in front of the default camera: no tree there.
+local CORNERS = { { 1, 0 }, { -1, 0 }, { 0, -1 } }
+local SIDES = { { 1, 0 }, { -1, 0 } }
 
 -- A Light Flower turns on only while light reaches it, so it stands this far
 -- from a mushroom tree's trunk: inside the smallest tree's light (radius 1).
 local BULB_REACH = { 0.6, 0.95 }
+local BULB_GAP = 0.55 -- between two of them
 
 -- Three trees, none on the wood floor. The first stands by the platform, just
 -- off one corner, with a Light Flower on its outer side: the first torch's
 -- plants grow under it. The other two stand further out, one on each side of
 -- it, at their own angles and distances, never as mirror images. The compact
--- form keeps one of them, past the opposite corner.
+-- form keeps one of them, past the opposite corner, so it uses the two side ones.
 local function grove(prefab)
     return function(rng, compact)
-        local c = pick(rng, CORNERS)
+        local c = pick(rng, compact and SIDES or CORNERS)
         local r, slip = rand(rng, Presets.NEAR_TREE[1], Presets.NEAR_TREE[2]), rand(rng, -0.5, 0.5)
         local na, nb = c[1] * r - c[2] * slip, c[2] * r + c[1] * slip
         local out = { { prefab, na, nb, anchor = true, near = true } }
@@ -241,9 +258,12 @@ local function grove(prefab)
             tree(math.pi + rand(rng, -0.15, 0.15), Presets.COMPACT_TREE)
         else
             local t1, t2
+            local function in_front(angle)
+                return Presets.InFront(math.cos(base + angle), math.sin(base + angle))
+            end
             repeat
                 t1, t2 = rand(rng, math.rad(75), math.rad(165)), rand(rng, math.rad(75), math.rad(165))
-            until math.abs(t1 - t2) >= math.rad(15)
+            until math.abs(t1 - t2) >= math.rad(15) and not in_front(t1) and not in_front(-t2)
             tree(t1, Presets.FAR_TREE)
             tree(-t2, Presets.FAR_TREE)
         end
@@ -263,9 +283,14 @@ local function lone(nmin, nmax)
         local base = math.atan2(nb, na)
         local n = compact and nmin or randint(rng, nmin, nmax)
         for i = 1, n do
-            local th = n == 1 and rand(rng, -1, 1) or -1 + (i - 1) * 2 / (n - 1) + rand(rng, -0.15, 0.15)
-            local fr = rand(rng, BULB_REACH[1], BULB_REACH[2])
-            out[#out + 1] = { "flower_cave", na + fr * math.cos(base + th), nb + fr * math.sin(base + th) }
+            local fa, fb, free
+            repeat
+                local th = n == 1 and rand(rng, -1, 1) or -1.2 + (i - 1) * 2.4 / (n - 1) + rand(rng, -0.15, 0.15)
+                local fr = rand(rng, BULB_REACH[1], BULB_REACH[2])
+                fa, fb = na + fr * math.cos(base + th), nb + fr * math.sin(base + th)
+                free = i == 1 or dist(fa, fb, out[#out][2], out[#out][3]) >= BULB_GAP
+            until free
+            out[#out + 1] = { "flower_cave", fa, fb }
         end
         return out
     end
@@ -347,8 +372,12 @@ local function ferns(lo, hi)
 end
 local FERNS, LUSH = ferns(2, 4), ferns(5, 8)
 -- A mushroom forest's own caps, alone or in pairs.
-local function caps(prefab)
-    return { prefab, { 2, 4 }, out_at(6.5), cluster = { 1, 2 }, spread = 1.5 }
+local function caps(prefab, lo, hi)
+    return { prefab, { lo or 2, hi or 4 }, out_at(6.5), cluster = { 1, 2 }, spread = 1.5 }
+end
+-- And its trees, on the cave floor past the grove.
+local function outer(prefab, lo, hi)
+    return { prefab, { lo, hi }, out_at(8.5), light = true }
 end
 -- One group of 2 or 3, or two pairs; a count of 1 stands alone.
 local function rocks(lo, hi, ...)
@@ -372,9 +401,10 @@ end
 P.meadow = meadow({
     decor = { LUSH, { big_tree, 1, ring_at(7, 8.8) } },
 })
--- The trees stand together, a copse on one side. The forest floor has no ferns.
+-- The trees stand in copses, and the forest is thick: about 7 in this much
+-- floor. The forest floor has no ferns.
 P.meadow_forest = meadow({
-    decor = { { big_tree, { 2, 3 }, ring_at(7, 8.8), cluster = { 2, 3 }, spread = 2.6 } },
+    decor = { { big_tree, { 5, 7 }, out_at(7), cluster = { 2, 3 }, spread = 2.6 } },
 })
 -- The reeds grow in one stand, or two.
 P.meadow_swamp = meadow({
@@ -439,12 +469,35 @@ local function shrine(prefab, def)
     def.plants = under_tree
     return def
 end
--- The blue forest is the densest: a few more of its trees stand further out.
+-- The same forest is thick in one room and open in the next, so the counts
+-- follow the room: what it grows (map/rooms/cave/*.lua) on the 20 tiles the
+-- dressing has. Bones lie only in the spiders' and droppers' rooms.
+local BLUE_THICK = { outer("mushtree_tall", 5, 8), caps("blue_mushroom", 1, 2) } -- grows 11
 P.shrine_blue = shrine("mushtree_tall", {
-    decor = { { "mushtree_tall", { 2, 3 }, out_at(8.5), light = true }, caps("blue_mushroom"), BONES },
+    decor = { outer("mushtree_tall", 2, 3), caps("blue_mushroom") },
+    rooms = {
+        BGBlueMush = BLUE_THICK, BlueMushForest = BLUE_THICK,
+        BlueMushMeadow = { outer("mushtree_tall", 1, 2), caps("blue_mushroom", 3, 5) },
+        BlueSpiderForest = { outer("mushtree_tall", 2, 4), caps("blue_mushroom", 2, 4), BONES },
+        DropperDesolation = { outer("mushtree_tall", 1, 1), caps("blue_mushroom", 1, 2), BONES },
+    },
 })
-P.shrine_red = shrine("mushtree_medium", { decor = { rocks(2, 4, unpack(SHORT)), caps("red_mushroom") } })
-P.shrine_green = shrine("mushtree_small", { decor = { ferns(6, 9), caps("green_mushroom") } })
+local RED_THICK = { outer("mushtree_medium", 3, 5), caps("red_mushroom", 1, 2) } -- grows 5
+P.shrine_red = shrine("mushtree_medium", {
+    decor = { rocks(2, 4, unpack(SHORT)), caps("red_mushroom") },
+    rooms = {
+        BGRedMush = RED_THICK, RedMushForest = RED_THICK,
+        RedSpiderForest = { outer("mushtree_medium", 2, 3), rocks(1, 2, unpack(SHORT)), caps("red_mushroom", 1, 2) },
+        StalagmiteForest = { rocks(3, 5, unpack(SHORT)), caps("red_mushroom", 1, 2) },
+    },
+})
+P.shrine_green = shrine("mushtree_small", {
+    decor = { ferns(6, 9), caps("green_mushroom") },
+    rooms = {
+        GreenMushForest = { outer("mushtree_small", 3, 5), ferns(2, 4), caps("green_mushroom", 1, 2) },
+        GreenMushPonds = { outer("mushtree_small", 1, 3), ferns(2, 5), caps("green_mushroom", 1, 2) },
+    },
+})
 
 -- Lone tree: where no mushroom tree grows and a shaft won't do (bats roost in
 -- shafts, and a shaft is dark at night), one small tree is the scene's only
@@ -463,7 +516,10 @@ P.lone = barren({}) -- a room the mod doesn't know
 P.lone_rocky = barren({ decor = { rocks(2, 4, unpack(BOULDERS)) } })
 P.lone_bats = barren({ decor = { rocks(2, 4, unpack(TALL)) } })
 P.lone_bats_ferny = barren({ decor = { rocks(1, 2, unpack(TALL)), FERNS } })
-P.lone_spill = barren({ decor = { rocks(2, 4, unpack(SHORT)) } })
+P.lone_spill = barren({
+    decor = { rocks(2, 4, unpack(SHORT)) },
+    rooms = { SpillagmiteForest = { rocks(4, 6, unpack(SHORT)) } },
+})
 
 -- Mud: the same one tree. Light Flowers are the mud's own growth, so there
 -- are as many as the room grows; so are ferns and tall stalagmites.
@@ -485,7 +541,7 @@ end
 
 local function gap_between(p, q)
     local pb, qb = Presets.BLOCKERS[p.prefab], Presets.BLOCKERS[q.prefab]
-    if pb and qb then return 1.5 end
+    if pb and qb then return 2.05 end -- radius 1 each
     if (pb and picked(q)) or (qb and picked(p)) then return 1.05 end
     if BIG_TREES[p.prefab] and BIG_TREES[q.prefab] then return 1.6 end
     if is_tree(p.prefab) and is_tree(q.prefab) then return Presets.TREE_GAP end
@@ -497,12 +553,13 @@ end
 --   rng                 function returning [0, 1)
 --   torches             3 or 4 (default: the preset's, else rolled)
 --   compact             a smaller ring, 2 torches, no decor
+--   room                the room it stands in, for its own dressing
 --   twiggy              saplings are inactive in this world
 --   sapling_mult        world sapling setting below default (twiggy worlds only)
 --   twiggytree_active   twiggy trees exist in this world
 -- Returns {
 --   items = { {prefab, x, z, plant, lit, bed, group, light, anchor, near, decor} },
---   torches, lights, square = Presets.Square of the needed items }
+--   torches, square = Presets.Square of the needed items }
 -- `group` numbers the scattered plant groups; lit and bed plants have none.
 function Presets.Build(id, opts)
     local def = P[id]
@@ -635,7 +692,8 @@ function Presets.Build(id, opts)
     for _, l in ipairs(lights) do add(l[1], l[2], l[3], { light = true, anchor = l.anchor or nil, near = l.near or nil }) end
 
     -- Twiggy worlds: loose twigs in the sapling spots, the lit ones first.
-    local twigs_left, twig_group, twig_spot
+    local twigs_left
+    local twig_spots = {} -- a twig group's centre, or a lit or bed twig
     if opts.twiggy then
         twigs_left = math.floor(n * (opts.sapling_mult or 1) + 0.5)
     end
@@ -645,8 +703,8 @@ function Presets.Build(id, opts)
             if twigs_left > 0 then
                 twigs_left = twigs_left - 1
                 add("twigs", p.a, p.b, flags)
-                twig_group = twig_group or p.group
-                twig_spot = twig_spot or { p.a, p.b }
+                local at = p.group ~= nil and centres[p.group] or { p.a, p.b }
+                table.insert(twig_spots, { at[1], at[2], group = p.group })
             end
         else
             add(p.prefab, p.a, p.b, flags)
@@ -659,21 +717,26 @@ function Presets.Build(id, opts)
             -- The long-term twig source for whoever brings an axe, standing
             -- by a group of loose twigs as if it had dropped them.
             -- By a scattered group if there is one, else by the lit or bed
-            -- twigs; anywhere around the stone if neither has room.
+            -- twigs, and not in front of the stone if there is a choice;
+            -- anywhere around the stone if there is no room by the twigs.
             local at = ring_at(7, 9)
-            local c = twig_group ~= nil and centres[twig_group] or twig_spot
+            local c, best
+            for _, s in ipairs(twig_spots) do
+                local score = (Presets.InFront(s[1], s[2]) and 0 or 2) + (s.group ~= nil and 1 or 0)
+                if best == nil or score > best then c, best = s, score end
+            end
             if c ~= nil then
                 local tries, wide = 0, at
                 at = function()
                     tries = tries + 1
-                    if tries > 150 then return wide() end
+                    if tries > 150 then return wide(rng) end
                     local th, r = rng() * 2 * math.pi, rand(rng, 1.2, 2.2)
                     return c[1] + r * math.cos(th), c[2] + r * math.sin(th)
                 end
             end
             decor[#decor + 1] = { "twiggytree", 1, at, needed = true }
         end
-        for _, d in ipairs(def.decor or {}) do decor[#decor + 1] = d end
+        for _, d in ipairs(def.rooms ~= nil and def.rooms[opts.room] or def.decor or {}) do decor[#decor + 1] = d end
     end
 
     local twiggy_trees = 0
@@ -687,6 +750,7 @@ function Presets.Build(id, opts)
         for _ = 1, 200 do
             local a, b = at()
             local free = off_wood(a, b) and (prefab == "rabbithouse" or not on_path(a, b))
+                and not (Presets.IsTall(prefab) and Presets.InFront(a, b))
             if free and box ~= nil then
                 local x, z = (a - b) * SQ, (a + b) * SQ
                 free = x >= box.x0 and x <= box.x1 and z >= box.z0 and z <= box.z1
@@ -745,7 +809,14 @@ function Presets.Build(id, opts)
         if not d.needed then place_all(d) end
     end
 
-    return { items = items, D = 0, torches = torches, lights = lights, square = square }
+    return { items = items, torches = torches, square = square }
+end
+
+-- Swaps a scene's left and right as the default camera sees them.
+function Presets.Mirror(built)
+    for _, it in ipairs(built.items) do it.x, it.z = -it.z, -it.x end
+    local sq = built.square
+    sq.cx, sq.cy = -sq.cy, -sq.cx
 end
 
 return Presets

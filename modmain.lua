@@ -31,10 +31,17 @@ if GetModConfigData("clear_tentacles") then
     -- Ground, outside every Touch Stone's circle, not just this one's, and
     -- nothing standing there: a moved tentacle is never stacked on anything.
     local GAP = 2.5 -- the biggest obstacles' radius is 2, a tentacle's 0.25
-    local function is_free(x, z)
-        return GLOBAL.TheWorld.Map:IsAboveGroundAtPoint(x, 0, z)
-            and #GLOBAL.TheSim:FindEntities(x, 0, z, Clear.RADIUS, { "resurrector" }) == 0
-            and #GLOBAL.TheSim:FindEntities(x, 0, z, GAP, nil, { "INLIMBO", "NOBLOCK", "FX" }) == 0
+    local MARKERS = { "INLIMBO", "NOBLOCK", "FX", "NOCLICK", "CLASSIFIED" } -- nothing a player sees
+    local function is_free(x, z, tentacle)
+        if not GLOBAL.TheWorld.Map:IsAboveGroundAtPoint(x, 0, z) then return false end
+        -- Meat Effigies and the like are resurrectors too, without a circle.
+        for _, ent in ipairs(GLOBAL.TheSim:FindEntities(x, 0, z, Clear.RADIUS, { "resurrector" })) do
+            if ent.prefab == "resurrectionstone" then return false end
+        end
+        for _, ent in ipairs(GLOBAL.TheSim:FindEntities(x, 0, z, GAP, nil, MARKERS)) do
+            if ent ~= tentacle then return false end
+        end
+        return true
     end
 
     local function ClearAround(inst)
@@ -54,8 +61,7 @@ if GetModConfigData("clear_tentacles") then
 
     AddPrefabPostInit("resurrectionstone", function(inst)
         if in_caves() then
-            -- After the whole world has loaded, so every tentacle exists.
-            inst:DoTaskInTime(0, ClearAround)
+            Clear.Once(inst, ClearAround)
         end
     end)
 end

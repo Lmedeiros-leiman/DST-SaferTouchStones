@@ -9,13 +9,22 @@ end
 
 local require = G.require
 
-if GetModConfigData("clear_nests") ~= false then
-    local Clear = require("safertouchstones/clear")
-    local forest_map = require("map/forest_map")
-    local Generate = forest_map.Generate
-    forest_map.Generate = function(prefab, width, height, tasks, level, ...)
-        local save = Generate(prefab, width, height, tasks, level, ...)
-        if save ~= nil and level.location == "cave" then
+local cfg = { match_biome = GetModConfigData("match_biome") ~= false }
+local surroundings = GetModConfigData("surroundings") ~= false
+local clear_nests = GetModConfigData("clear_nests") ~= false
+
+local Clear = require("safertouchstones/clear")
+local Worldgen = require("safertouchstones/worldgen")
+local forest_map = require("map/forest_map")
+local Generate = forest_map.Generate
+forest_map.Generate = function(prefab, width, height, tasks, level, ...)
+    cfg.tally = {} -- a failed generation starts over
+    local save = Generate(prefab, width, height, tasks, level, ...)
+    if save ~= nil and level.location == "cave" then
+        if surroundings then
+            print(Worldgen.Summary(cfg.tally, save.ents.resurrectionstone))
+        end
+        if clear_nests then
             local w, h = save.map.width, save.map.height
             local function is_ground(x, z)
                 return G.TileGroupManager:IsLandTile(G.WorldSim:GetTile(
@@ -24,11 +33,11 @@ if GetModConfigData("clear_nests") ~= false then
             local moved, kept = Clear.Nests(save.ents, is_ground)
             print("SaferTouchStones: " .. moved .. " nests moved away from Touch Stones, " .. kept .. " had nowhere to go")
         end
-        return save
     end
+    return save
 end
 
-if not GetModConfigData("surroundings") then
+if not surroundings then
     return
 end
 
@@ -36,7 +45,6 @@ require("map/level")    -- defines the global Level
 require("map/storygen") -- defines the global Story; it isn't loaded yet when mods load
 local obj_layout = require("map/object_layout")
 local PrefabSwaps = require("prefabswaps")
-local Worldgen = require("safertouchstones/worldgen")
 
 local env = {
     NODE_TYPE = G.NODE_TYPE,
@@ -49,7 +57,6 @@ local env = {
     rng = math.random,
     print = print,
 }
-local cfg = { match_biome = GetModConfigData("match_biome") ~= false }
 
 Worldgen.WrapLevel(G.Level, cfg, env)
 Worldgen.WrapStory(G.Story, cfg, env)
