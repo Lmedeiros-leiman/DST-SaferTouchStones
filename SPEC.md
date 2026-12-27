@@ -190,6 +190,7 @@ A check on 2026-12-20 set what each cave room grows (`map/rooms/cave/*.lua`) aga
 - **Axes.** The pig heads stand on the layout's axes, 4 units out; the wood floor's corners are on the diagonals. A shrine's tree by the platform, or a lone tree, stands off one corner.
 - **Nothing on the wood floor.** Plants and decor keep outside a square 4.6 units from the stone each way, which holds the wood floor and the pig heads. Lights are the exception: the shaft is on the stone, and a shrine's near tree or a lone tree stands just off a corner with its Light Flowers beside it, off the floorboards.
 - **Mushroom trees keep apart.** 2.5 units between any two, the blue shrine's extra ones included.
+- **The red shrine has more air** (`airy`, `Presets.AIRY`; since 2026-12-27, after its plants, trees and rocks looked clumped together in game). In its full form trees stand 5 units apart, the lit plants 1.4 apart and 1.2 from their tree's trunk (still inside its light plus 0.8), other plants 2.6 from any trunk, and trees and rocks 1.6 from the rest of the dressing. A thick red room gets 5 or 6 trees in all, about what it grows, instead of 7. The compact form is unchanged.
 - **Picking at the edge is safe.** Entering light stops Charlie; leaving it starts a fresh 5 to 10 s timer. Grass and saplings take a 1 s long action to pick (`SGwilson.lua`, `dolongaction`). A plant up to about 0.8 units past the light's edge is still a safe pick.
 - **Spacing.** Plants at least 0.75 apart, placed at random and retried until every plant fits. The village's garden beds are the one lattice.
 - **Placed grass is safe.** Only transplanted grass can turn into grass gekkos (`prefabs/grass.lua:163-176`).
@@ -208,8 +209,8 @@ Added 2026-12-25. One scene serves rooms that grow very different amounts: on th
 | | BlueMushMeadow | 1 to 2 trees, 3 to 5 caps |
 | | BlueSpiderForest | 2 to 4 trees, 2 to 4 caps, bones |
 | | DropperDesolation | 1 tree, 1 to 2 caps, bones |
-| `shrine_red` | BGRedMush, RedMushForest | 3 to 5 trees, 1 to 2 caps |
-| | RedSpiderForest | 2 to 3 trees, 1 to 2 stalagmites, 1 to 2 caps |
+| `shrine_red` | BGRedMush, RedMushForest | 2 to 3 trees, 1 to 2 caps |
+| | RedSpiderForest | 1 to 2 trees, 1 to 2 stalagmites, 1 to 2 caps |
 | | StalagmiteForest | 3 to 5 stalagmites, 1 to 2 caps |
 | `shrine_green` | GreenMushForest | 3 to 5 trees, 2 to 4 ferns, 1 to 2 caps |
 | | GreenMushPonds | 1 to 3 trees, 2 to 5 ferns, 1 to 2 caps |
